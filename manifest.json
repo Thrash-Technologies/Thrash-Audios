@@ -1,0 +1,13 @@
+{
+  "name": "Thrash Audio Tools",
+  "short_name": "Thrash Audio",
+  "description": "Local-first browser-based audio utilities: trim, convert, adjust volume, merge, visualize, and edit metadata. No uploads, no accounts, no cloud.",
+  "version": "1.0.0",
+  "license": "GPL-3.0",
+  "start_url": "index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#0f0f0f",
+  "background_color": "#0f0f0f",
+  "icons": []
+}

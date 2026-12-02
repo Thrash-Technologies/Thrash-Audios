@@ -1,0 +1,77 @@
+<div align="left">
+
+# Thrash Audio Tools
+
+**Local-first browser audio utilities — trim, convert, adjust volume, merge, visualize, and edit metadata, all on your device.**
+
+![GitHub Pages](https://img.shields.io/badge/GitHub_Pages-fed001?logo=githubpages&logoColor=1a1a00)
+![HTML5](https://img.shields.io/badge/HTML5-2d2d2d?logo=html5&logoColor=fed001)
+![JavaScript](https://img.shields.io/badge/JavaScript-fed001?logo=javascript&logoColor=1a1a00)
+![Web_Audio_API](https://img.shields.io/badge/Web_Audio_API-2d2d2d)
+![FFmpeg_wasm](https://img.shields.io/badge/FFmpeg_wasm-fed001)
+![GPL-3.0](https://img.shields.io/badge/GPL-3.0-2d2d2d)
+
+</div>
+
+## Features
+- **Audio Visualizer:** decode samples locally — render waveform, spectrum, playback position, and format metadata without uploading.
+- **Audio Trimmer:** cut a start-to-end segment — native WAV export, FFmpeg.wasm for other formats.
+- **Audio Converter:** switch between WAV, MP3, AAC, FLAC, OGG, Opus, M4A — bitrate, sample rate, and channels respected.
+- **Volume Adjuster:** boost or cut 25%–200% — clipping warning when amplification may distort.
+- **Audio Merger:** join multiple files in chosen order — combined duration shown, originals untouched.
+
+## Installation
+```bash
+# 1. Clone the repo
+git clone https://github.com/thrash-tech/thrash-audio-tools.git
+# 2. Enter the project
+cd thrash-audio-tools
+# 3. Serve locally
+python3 -m http.server 8000
+# 4. Open http://localhost:8000
+```
+
+## Usage
+```bash
+# 1. Drop audio files into the input zone
+# 2. Pick a utility from the nav
+# 3. Set start/end, format, or gain
+# 4. Download the local output
+```
+
+## FFmpeg.wasm core
+| Type | Content | Fields |
+|---|---|---|
+| Required for non-WAV output | FFmpeg core bundle | ffmpeg-core.js, core.wasm |
+| Build | single-threaded baseline | assets/ffmpeg/ |
+
+> Add @ffmpeg/core assets to assets/ffmpeg/ — conversion to MP3/AAC/FLAC/OGG/Opus/M4A needs them.
+
+## Project structure
+```
+thrash-audio-tools/
+├── index.html        # app shell   #
+├── css/style.css     # dark styles #
+├── js/app.js         # feature wiring #
+├── js/core.js        # state, status, WAV encoder #
+├── js/file-handler.js# file input and validation #
+├── js/audio-preview.js# native playback #
+├── js/waveform.js    # Web Audio API rendering #
+├── js/ffmpeg-engine.js# lazy FFmpeg.wasm loader #
+├── js/audio-operations.js# trim/convert/volume/merge #
+├── js/metadata-handler.js# ID3/Vorbis tags #
+├── manifest.json     # PWA manifest #
+├── LICENSE           # GPL-3.0 #
+└── README.md         # this file #
+```
+
+> Processing stays on your device — no audio leaves the browser.
+
+## License
+GPL-3.0. See LICENSE.
+
+## Privacy
+No uploads, no accounts, no tracking, no analytics.
+
+## Connect
+[![Thrash Tech](https://img.shields.io/badge/Thrash_Tech-fed001?logo=github&logoColor=1a1a00)](https://github.com/thrash-tech)

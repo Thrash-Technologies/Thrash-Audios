@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Thrash Audio Tools</title>
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="shell-header">
+  <div class="shell-brand">
+    <span class="brand-mark">τ</span>
+    <span class="brand-name">Thrash Audio Tools</span>
+  </div>
+  <div class="shell-notes">Local-first &bull; No uploads &bull; No accounts &bull; No cloud</div>
+</header>
+
+<nav class="shell-nav" aria-label="Utilities">
+  <button class="nav-btn active" data-feature="preview" id="nav-preview">
+    <span class="nav-icon">&#128266;</span> Visualizer
+  </button>
+  <button class="nav-btn" data-feature="trim" id="nav-trim">
+    <span class="nav-icon">&#128267;</span> Trimmer
+  </button>
+  <button class="nav-btn" data-feature="convert" id="nav-convert">
+    <span class="nav-icon">&#128486;</span> Converter
+  </button>
+  <button class="nav-btn" data-feature="volume" id="nav-volume">
+    <span class="nav-icon">&#128264;</span> Volume
+  </button>
+  <button class="nav-btn" data-feature="merge" id="nav-merge">
+    <span class="nav-icon">&#128233;</span> Merger
+  </button>
+  <button class="nav-btn" data-feature="metadata" id="nav-metadata">
+    <span class="nav-icon">&#128207;</span> Metadata
+  </button>
+</nav>
+
+<main class="shell-main">
+  <!-- file input shared -->
+  <section class="card file-card">
+    <div class="file-zone" id="file-zone">
+      <p class="file-zone-hint">Drop audio files here, or click to browse</p>
+      <input type="file" id="file-input" multiple accept="audio/*">
+      <button class="btn btn-file" id="file-browse">Choose file(s)</button>
+    </div>
+    <div class="file-list" id="file-list"></div>
+    <div class="file-meta" id="file-meta"></div>
+    <button class="btn btn-outline btn-clear" id="file-clear" style="display:none">Clear selection</button>
+  </section>
+
+  <!-- processing status (shared, bottom) -->
+  <section class="card status-card" id="status-card" style="display:none">
+    <div class="status-row"><span class="status-label">Status</span><span class="status-value" id="status-value">Idle</span></div>
+    <div class="status-progress"><span class="status-label">Progress</span><span class="status-value" id="progress-value">0%</span></div>
+    <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+    <div class="status-msg" id="status-msg"></div>
+    <div class="status-actions">
+      <button class="btn btn-outline btn-cancel" id="btn-cancel" style="display:none">Cancel</button>
+      <button class="btn btn-outline btn-reset" id="btn-reset-engine" style="display:none">Reset engine</button>
+    </div>
+  </section>
+
+  <!-- feature panels -->
+  <section id="panel-preview" class="feature-panel active">
+    <h2>Audio Visualizer</h2>
+    <p class="panel-desc">Inspect audio properties and waveform. Playback and analysis run locally via the Web Audio API.</p>
+    <div class="preview-wrap">
+      <audio id="preview-audio" preload="metadata" controls></audio>
+    </div>
+    <canvas id="waveform-canvas" class="waveform"></canvas>
+    <div class="playback-bar">
+      <div class="playback-time" id="playback-current">0:00</div>
+      <input type="range" id="playback-seek" min="0" max="100" value="0">
+      <div class="playback-time" id="playback-duration">0:00</div>
+    </div>
+    <div class="meta-grid" id="preview-meta"></div>
+    <div class="analyser-wrap" id="analyser-wrap" style="display:none">
+      <canvas id="spectrum-canvas" class="waveform"></canvas>
+    </div>
+  </section>
+
+  <section id="panel-trim" class="feature-panel">
+    <h2>Audio Trimmer</h2>
+    <p class="panel-desc">Cut a segment from an audio file. Output is WAV (native) unless FFmpeg core is loaded for other formats.</p>
+    <div class="op-grid">
+      <div class="op-control">
+        <label>Start time</label>
+        <input type="text" id="trim-start" placeholder="0:00.000">
+        <span class="op-hint">H:MM:SS.mmm</span>
+      </div>
+      <div class="op-control">
+        <label>End time</label>
+        <input type="text" id="trim-end" placeholder="0:00.000">
+        <span class="op-hint">H:MM:SS.mmm</span>
+      </div>
+      <div class="op-control">
+        <label>Output format</label>
+        <select id="trim-format">
+          <option value="wav">WAV (native)</option>
+        </select>
+      </div>
+      <div class="op-readout">
+        <label>Selected duration</label>
+        <div id="trim-duration" class="readout-value">0:00.000</div>
+      </div>
+    </div>
+    <div class="range-wrap">
+      <div class="range-labels">
+        <span id="range-min-label">0:00.000</span>
+        <span id="range-max-label" style="float:right">0:00.000</span>
+      </div>
+      <input type="range" id="trim-range" min="0" max="1000" value="0">
+    </div>
+    <div class="op-actions">
+      <button class="btn btn-primary" id="btn-trim-preview">Preview segment</button>
+      <button class="btn" id="btn-trim">Trim &amp; download</button>
+    </div>
+    <div id="trim-result" class="result-area" style="display:none"></div>
+  </section>
+
+  <section id="panel-convert" class="feature-panel">
+    <h2>Audio Converter</h2>
+    <p class="panel-desc">Convert between audio formats. WAV output is native; other formats require the FFmpeg core.</p>
+    <div class="op-grid">
+      <div class="op-control full">
+        <label>Output format</label>
+        <select id="convert-format">
+          <option value="wav">WAV</option>
+          <option value="mp3">MP3 (FFmpeg)</option>
+          <option value="aac">AAC (FFmpeg)</option>
+          <option value="flac">FLAC (FFmpeg)</option>
+          <option value="ogg">OGG (FFmpeg)</option>
+          <option value="opus">Opus (FFmpeg)</option>
+          <option value="m4a">M4A (FFmpeg)</option>
+        </select>
+      </div>
+      <div class="op-control">
+        <label>Bitrate</label>
+        <select id="convert-bitrate">
+          <option value="64k">64 kbps</option>
+          <option value="96k" selected>96 kbps</option>
+          <option value="128k">128 kbps</option>
+          <option value="192k">192 kbps</option>
+          <option value="256k">256 kbps</option>
+          <option value="320k">320 kbps</option>
+        </select>
+      </div>
+      <div class="op-control">
+        <label>Sample rate</label>
+        <select id="convert-rate">
+          <option value="original">Original</option>
+          <option value="22050">22050 Hz</option>
+          <option value="44100" selected>44100 Hz</option>
+          <option value="48000">48000 Hz</option>
+        </select>
+      </div>
+      <div class="op-control">
+        <label>Channels</label>
+        <select id="convert-channels">
+          <option value="original">Original</option>
+          <option value="1">Mono</option>
+          <option value="2" selected>Stereo</option>
+        </select>
+      </div>
+    </div>
+    <div class="op-actions">
+      <button class="btn btn-primary" id="btn-convert">Convert &amp; download</button>
+    </div>
+    <div id="convert-result" class="result-area" style="display:none"></div>
+    <p class="op-note">Converting a lossy format to lossless does not restore lost audio information.</p>
+  </section>
+
+  <section id="panel-volume" class="feature-panel">
+    <h2>Volume Adjuster</h2>
+    <p class="panel-desc">Increase or decrease volume. Processed natively (no FFmpeg required); output WAV.</p>
+    <div class="op-grid">
+      <div class="op-control full">
+        <label>Volume</label>
+        <div class="volume-control">
+          <input type="range" id="volume-pct" min="0" max="300" value="100">
+          <span id="volume-pct-val" class="readout-value">100%</span>
+        </div>
+      </div>
+      <div class="op-presets" id="volume-presets"></div>
+      <div class="op-control">
+        <label>Custom value (%)</label>
+        <input type="number" id="volume-custom" min="0" max="1000" value="100">
+      </div>
+    </div>
+    <div id="volume-clip" class="warn-clip" style="display:none">
+      &#9888; Amplification above 100% may cause clipping (distortion).
+    </div>
+    <div class="op-actions">
+      <button class="btn btn-primary" id="btn-volume-preview">Preview</button>
+      <button class="btn" id="btn-volume">Adjust &amp; download</button>
+    </div>
+    <div id="volume-result" class="result-area" style="display:none"></div>
+  </section>
+
+  <section id="panel-merge" class="feature-panel">
+    <h2>Audio Merger</h2>
+    <p class="panel-desc">Combine multiple audio files. Order is respected; output WAV (native) unless FFmpeg is loaded.</p>
+    <div class="merge-list-wrap">
+      <ul class="merge-list" id="merge-list"></ul>
+    </div>
+    <div id="merge-duration" class="merge-readout">Combined duration: 0:00.000</div>
+    <div class="op-actions">
+      <button class="btn btn-primary" id="btn-merge">Merge &amp; download</button>
+    </div>
+    <div id="merge-result" class="result-area" style="display:none"></div>
+  </section>
+
+  <section id="panel-metadata" class="feature-panel">
+    <h2>Metadata Editor</h2>
+    <p class="panel-desc">View and edit audio tags. Audio content is preserved; only metadata is rewritten where supported.</p>
+    <form id="metadata-form" class="meta-form">
+      <div class="meta-grid" id="metadata-fields"></div>
+      <div class="meta-artwork" id="metadata-artwork" style="display:none">
+        <label>Album artwork</label>
+        <input type="file" id="metadata-artwork-file" accept="image/*">
+        <div id="metadata-artwork-preview"></div>
+      </div>
+      <div class="op-actions">
+        <button class="btn btn-primary" id="btn-metadata-save">Save &amp; download</button>
+      </div>
+    </form>
+    <div id="metadata-result" class="result-area" style="display:none"></div>
+    <p class="op-note">Support varies by format: ID3 (MP3), Vorbis comments (FLAC/OGG), MP4 atoms (M4A/AAC), WAV chunks. Unsupported fields are shown as read-only.</p>
+  </section>
+
+  <footer class="shell-footer">
+    <p>Thrash Tech — Local-first audio tools. &copy; 2026. GPL-3.0.</p>
+  </footer>
+
+  <template id="tmpl-file-item">
+    <div class="file-item" data-name="">
+      <div class="file-info">
+        <div class="file-name"></div>
+        <div class="file-size"></div>
+      </div>
+      <button class="btn-remove" aria-label="Remove">&#215;</button>
+    </div>
+  </template>
+
+  <template id="tmpl-merge-item">
+    <li class="merge-item" data-name="">
+      <div class="merge-info">
+        <div class="merge-name"></div>
+        <div class="merge-dur"></div>
+      </div>
+      <div class="merge-order">
+        <button class="btn-move" data-dir="up">&#9650;</button>
+        <button class="btn-move" data-dir="down">&#9660;</button>
+      </div>
+      <button class="btn-remove" aria-label="Remove">&#215;</button>
+    </li>
+  </template>
+
+  <script type="module" src="js/core.js"></script>
+  <script type="module" src="js/file-handler.js"></script>
+  <script type="module" src="js/audio-preview.js"></script>
+  <script type="module" src="js/waveform.js"></script>
+  <script type="module" src="js/ffmpeg-engine.js"></script>
+  <script type="module" src="js/audio-operations.js"></script>
+  <script type="module" src="js/metadata-handler.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
