@@ -1,75 +1,102 @@
 /**
- * ffmpeg-engine.js — lazy FFmpeg.wasm engine (Web Worker isolation).
+ * ffmpeg-engine.js — lazy FFmpeg.wasm engine.
  *
- * Expects FFmpeg core assets under assets/ffmpeg/:
- *   core.js  (ffmpeg-core.js script)
- *   core.wasm
- *
- * Place the real @ffmpeg/core build there. Operations that need format
- * conversion beyond WAV will report a clear error until the core is present.
+ * All assets are bundled locally under assets/ffmpeg/ so the app keeps
+ * working on GitHub Pages (and offline) without any CDN:
+ *   ffmpeg.min.js         @ffmpeg/ffmpeg 0.11.6 loader (exposes window.FFmpeg)
+ *   ffmpeg-core.js        @ffmpeg/core 0.11.0 Emscripten core
+ *   ffmpeg-core.wasm
+ *   ffmpeg-core.worker.js
+ *   046d...js             loader web-worker chunk (path is fixed inside the build)
  */
 
 import { setStatus, STATUS } from './core.js';
 
-const CORE_JS = 'assets/ffmpeg/ffmpeg-core.js';
-const CORE_WASM = 'assets/ffmpeg/core.wasm';
+const LOADER_JS = 'assets/ffmpeg/ffmpeg.min.js?v=2';
+const CORE_JS = 'assets/ffmpeg/ffmpeg-core.js?v=2';
 
-let FFmpeg = null;
 let ffmpeg = null;
 let loading = false;
 let ready = false;
 let initError = null;
+let loadPromise = null;
+
+function absolute(path) {
+  return new URL(path, document.baseURI).href;
+}
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.async = true;
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error(`Failed to load ${src}`));
+    document.head.appendChild(s);
+  });
+}
 
 export const FFmpegEngine = {
   get ready() { return ready; },
   get error() { return initError; },
 
-  async load() {
-    if (ready) return ffmpeg;
-    if (loading) return waitForLoad();
-    loading = true;
-    setStatus(STATUS.LOADING, 'Loading FFmpeg.wasm engine...');
+  load() {
+    if (ready) return Promise.resolve(ffmpeg);
+    if (loadPromise) return loadPromise;
 
-    try {
-      // Dynamically import the ffmpeg-core script (exposes createFFmpeg globally or as module)
-      await importScript(CORE_JS);
-      const ffmpegModule = await loadFFmpegModule();
-      FFmpeg = ffmpegModule.createFFmpeg || ffmpegModule.default;
-      if (!FFmpeg) throw new Error('createFFmpeg not found in core bundle');
+    loadPromise = (async () => {
+      loading = true;
+      setStatus(STATUS.LOADING, 'Loading FFmpeg.wasm engine...');
+      try {
+        if (!window.FFmpeg || !window.FFmpeg.createFFmpeg) {
+          await loadScript(absolute(LOADER_JS));
+        }
+        const createFFmpeg = window.FFmpeg && window.FFmpeg.createFFmpeg;
+        if (typeof createFFmpeg !== 'function') {
+          throw new Error('FFmpeg loader did not expose createFFmpeg');
+        }
 
-      ffmpeg = FFmpeg({
-        log: true,
-        corePath: CORE_WASM,
-      });
+        ffmpeg = createFFmpeg({
+          log: false,
+          corePath: absolute(CORE_JS),
+        });
+        await ffmpeg.load();
 
-      await ffmpeg.load();
-      ready = true;
-      initError = null;
-      setStatus(STATUS.IDLE, 'FFmpeg engine ready');
-      return ffmpeg;
-    } catch (e) {
-      initError = e;
-      ready = false;
-      setStatus(STATUS.FAILED, `FFmpeg engine failed: ${e.message}`);
-      throw e;
-    } finally {
-      loading = false;
-    }
+        ready = true;
+        initError = null;
+        setStatus(STATUS.IDLE, 'FFmpeg engine ready');
+        return ffmpeg;
+      } catch (e) {
+        initError = e;
+        ready = false;
+        setStatus(STATUS.FAILED, `FFmpeg engine failed: ${e.message}`);
+        throw e;
+      } finally {
+        loading = false;
+        if (!ready) loadPromise = null;
+      }
+    })();
+
+    return loadPromise;
   },
 
   async run(args, inputs = {}, outputs = ['output']) {
     if (!ready) await this.load();
-    // clean previous files
-    try { ffmpeg.FS('unlink', 'output'); } catch (e) {}
-    Object.keys(inputs).forEach(name => {
+    const outputName = outputs[0] || 'output';
+
+    Object.keys(inputs).forEach((name) => {
       const { data } = inputs[name];
+      try { ffmpeg.FS('unlink', name); } catch (e) {}
       ffmpeg.FS('writeFile', name, data);
     });
+    try { ffmpeg.FS('unlink', outputName); } catch (e) {}
+
     await ffmpeg.run(...args);
-    const data = ffmpeg.FS('readFile', 'output');
-    // cleanup
-    try { ffmpeg.FS('unlink', 'output'); } catch (e) {}
-    Object.keys(inputs).forEach(name => {
+
+    const data = ffmpeg.FS('readFile', outputName);
+
+    try { ffmpeg.FS('unlink', outputName); } catch (e) {}
+    Object.keys(inputs).forEach((name) => {
       try { ffmpeg.FS('unlink', name); } catch (e) {}
     });
     return data;
@@ -79,40 +106,8 @@ export const FFmpegEngine = {
     ready = false;
     ffmpeg = null;
     initError = null;
+    loadPromise = null;
+    loading = false;
     setStatus(STATUS.IDLE, 'Engine reset');
   },
 };
-
-function waitForLoad() {
-  return new Promise((resolve, reject) => {
-    const tick = () => {
-      if (ready) resolve(ffmpeg);
-      else if (initError) reject(initError);
-      else if (loading) setTimeout(tick, 100);
-      else reject(new Error('Engine load stopped'));
-    };
-    tick();
-  });
-}
-
-async function importScript(url) {
-  return new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = url;
-    s.onload = resolve;
-    s.onerror = () => reject(new Error(`Failed to load ${url}`));
-    document.head.appendChild(s);
-  });
-}
-
-async function loadFFmpegModule() {
-  // If a global createFFmpeg was exposed by the script:
-  if (window.createFFmpeg) return { createFFmpeg: window.createFFmpeg };
-  // Otherwise attempt dynamic import if the core exposes ESM
-  try {
-    const mod = await import(CORE_JS);
-    return mod;
-  } catch (e) {
-    throw new Error('FFmpeg core module not available. Add @ffmpeg/core assets to assets/ffmpeg/.');
-  }
-}

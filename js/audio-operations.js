@@ -98,7 +98,6 @@ export const Operations = {
     src.start(0);
 
     const processed = await offline.startRendering();
-    offline.close();
     ctx.close();
 
     const clipped = detectClipping(processed);
@@ -197,13 +196,14 @@ function detectClipping(buffer) {
 async function trimFFmpeg(fileItem, start, end, format, onProgress) {
   const ffmpeg = await FFmpegEngine.load();
   const inputName = 'input' + fileItem.ext;
+  const outputName = 'output.' + format;
   const arrayBuffer = await fileItem.file.arrayBuffer();
   const data = new Uint8Array(arrayBuffer);
   onProgress && onProgress(30);
   const result = await FFmpegEngine.run(
-    ['-i', inputName, '-ss', String(start), '-to', String(end), '-c', 'copy', 'output'],
+    ['-ss', String(start), '-i', inputName, '-t', String(end - start), outputName],
     { [inputName]: { data } },
-    ['output']
+    [outputName]
   );
   onProgress && onProgress(90);
   return new Blob([result], { type: format === 'mp3' ? 'audio/mpeg' : 'application/octet-stream' });
@@ -221,9 +221,10 @@ async function convertFFmpeg(fileItem, format, bitrate, rate, channels, onProgre
   }
   if (rate !== 'original') args.push('-ar', rate);
   if (channels !== 'original') args.push('-ac', channels);
-  args.push('output');
+  const outputName = 'output.' + format;
+  args.push(outputName);
 
-  const result = await FFmpegEngine.run(args, { [inputName]: { data } }, ['output']);
+  const result = await FFmpegEngine.run(args, { [inputName]: { data } }, [outputName]);
   onProgress && onProgress(90);
   const mime = format === 'mp3' ? 'audio/mpeg' : format === 'aac' ? 'audio/aac' :
     format === 'flac' ? 'audio/flac' : format === 'ogg' ? 'audio/ogg' :
@@ -241,8 +242,9 @@ async function mergeFFmpeg(fileItems, format, onProgress) {
     inputs[name] = { data: new Uint8Array(await item.file.arrayBuffer()) };
     args.push('-i', name);
   }
-  args.push('-filter_complex', `concat=n=${fileItems.length}:v=0:a=1`, 'output');
-  const result = await FFmpegEngine.run(args, inputs, ['output']);
+  const outputName = 'output.' + format;
+  args.push('-filter_complex', `concat=n=${fileItems.length}:v=0:a=1`, outputName);
+  const result = await FFmpegEngine.run(args, inputs, [outputName]);
   onProgress && onProgress(90);
   return new Blob([result], { type: 'application/octet-stream' });
 }

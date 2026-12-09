@@ -1,7 +1,7 @@
 /**
  * file-handler.js — file input, drag-and-drop, validation, reading.
  */
-import { AppState, setState, setStatus, bytesToSize, formatTime, createObjectURL, revokeAllObjectURLs } from './core.js';
+import { AppState, setState, setStatus, STATUS, bytesToSize, formatTime, createObjectURL, revokeAllObjectURLs } from './core.js';
 
 const SUPPORTED_TYPES = [
   'audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav', 'audio/wave',

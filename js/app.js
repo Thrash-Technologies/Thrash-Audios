@@ -167,8 +167,10 @@ function updateTrimRangeUI() {
   rangeMin.textContent = formatTime(0);
   rangeMax.textContent = formatTime(dur);
   trimRange.max = 1000;
-  trimRange.value = 0;
-  trimDurationEl.textContent = '0:00.000';
+  trimRange.value = 1000;
+  trimStart.value = formatTime(0);
+  trimEnd.value = formatTime(dur);
+  trimDurationEl.textContent = formatTime(dur);
 }
 updateTrimRangeUI();
 onStateChange(() => { if (currentPanel === 'trim') updateTrimRangeUI(); });
@@ -417,6 +419,8 @@ async function loadMetadataFor(item) {
     console.warn('metadata read failed', e);
   }
 }
+
+document.getElementById('metadata-form').addEventListener('submit', (e) => e.preventDefault());
 
 document.getElementById('btn-metadata-save').addEventListener('click', async () => {
   if (!activeFileItem) {
