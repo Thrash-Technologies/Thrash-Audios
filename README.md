@@ -13,6 +13,20 @@
 
 </div>
 
+## Preview
+
+<p align="center">
+  <img src="assets/screenshots/01-home.png" width="48%" alt="Thrash Audio Tools home screen with tool navigation">
+  <img src="assets/screenshots/02-preview.png" width="48%" alt="Audio visualizer with waveform, spectrum and playback position">
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/04-convert.png" width="48%" alt="Audio converter with format, bitrate and channel options">
+  <img src="assets/screenshots/08-mobile-preview.png" width="24%" alt="Mobile layout of the audio visualizer">
+</p>
+
+> Every panel runs on the visitor's device — open a file, adjust, export. No uploads.
+
 ## Features
 - **Audio Visualizer:** decode samples locally — render waveform, spectrum, playback position, and format metadata without uploading.
 - **Audio Trimmer:** cut a start-to-end segment — native WAV export, FFmpeg.wasm for other formats.
