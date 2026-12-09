@@ -20,6 +20,10 @@
 - **Volume Adjuster:** boost or cut 25%–200% — clipping warning when amplification may distort.
 - **Audio Merger:** join multiple files in chosen order — combined duration shown, originals untouched.
 
+## Runs fully in the browser
+
+All processing happens on the visitor's device. FFmpeg.wasm is bundled in `assets/ffmpeg/` (loader, core and WASM), so no CDN or server is used at runtime. On the first visit a tiny service worker (`coi-serviceworker.min.js`) enables `SharedArrayBuffer` and reloads the page once; after that every tool works offline on GitHub Pages.
+
 ## Installation
 ```bash
 # 1. Clone the repo
