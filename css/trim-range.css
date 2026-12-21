@@ -1,0 +1,70 @@
+/* Thrash Audio Tools — draggable trim range selector */
+.trim-range {
+  margin: 14px 0 6px;
+  user-select: none;
+}
+.trim-range .trim-track {
+  position: relative;
+  height: 30px;
+  margin: 0 10px;
+  background: var(--field, var(--panel, #171717));
+  border: 1px solid var(--border, #4a4a4a);
+  border-radius: 6px;
+  touch-action: none;
+  cursor: pointer;
+}
+.trim-range .trim-selected {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(254, 208, 1, 0.22);
+  border-left: 1px solid var(--accent, #fed001);
+  border-right: 1px solid var(--accent, #fed001);
+  cursor: grab;
+}
+.trim-range .trim-selected:active { cursor: grabbing; }
+.trim-range .trim-handle {
+  position: absolute;
+  top: 50%;
+  width: 16px;
+  height: 38px;
+  transform: translate(-50%, -50%);
+  background: var(--accent, #fed001);
+  border: 2px solid var(--bg, #171717);
+  border-radius: 4px;
+  cursor: ew-resize;
+  touch-action: none;
+  z-index: 2;
+}
+.trim-range .trim-handle::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 2px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+  background: var(--ink, #171717);
+  opacity: 0.65;
+  border-radius: 1px;
+}
+.trim-range .trim-handle:focus-visible {
+  outline: 2px solid var(--accent, #fed001);
+  outline-offset: 2px;
+}
+.trim-range .trim-labels {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 10px 0;
+  font-size: 0.78rem;
+  color: var(--text-muted, #a4a19a);
+  font-variant-numeric: tabular-nums;
+}
+.trim-range .trim-labels .trim-duration {
+  color: var(--accent, #fed001);
+  font-weight: 700;
+}
+.trim-range.disabled { opacity: 0.55; }
+.trim-range.disabled .trim-track { cursor: not-allowed; }
+.trim-range.disabled .trim-handle { cursor: not-allowed; }

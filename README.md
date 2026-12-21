@@ -29,7 +29,7 @@
 
 ## Features
 - **Audio Visualizer:** decode samples locally — render waveform, spectrum, playback position, and format metadata without uploading.
-- **Audio Trimmer:** cut a start-to-end segment — native WAV export, FFmpeg.wasm for other formats.
+- **Audio Trimmer:** drag the start/end handles (or move the selected range) to pick a segment, or type exact times — native WAV export, FFmpeg.wasm for other formats.
 - **Audio Converter:** switch between WAV, MP3, AAC, FLAC, OGG, Opus, M4A — bitrate, sample rate, and channels respected. Turn on "Convert all loaded files" to convert the whole queue in one pass, with a download link for each result.
 - **Volume Adjuster:** boost or cut 25%–200% — clipping warning when amplification may distort.
 - **Audio Merger:** join multiple files in chosen order — combined duration shown, originals untouched. Files with different sample rates and channel layouts are converted to a common format.
@@ -73,7 +73,9 @@ Options and the active tool are remembered in local storage. Press `Ctrl+Enter` 
 thrash-audio-tools/
 ├── index.html        # app shell   #
 ├── css/style.css     # dark styles #
+├── css/trim-range.css# drag trim range styles #
 ├── js/app.js         # feature wiring #
+├── js/trim-range.js  # drag trim range selector #
 ├── js/core.js        # state, status, WAV encoder #
 ├── js/file-handler.js# file input and validation #
 ├── js/audio-preview.js# native playback #

@@ -19,6 +19,7 @@
 <title>Thrash Audio Tools</title>
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/trim-range.css">
 </head>
 <body>
 <header class="shell-header">
@@ -96,7 +97,7 @@
 
   <section id="panel-trim" class="feature-panel">
     <h2>Audio Trimmer</h2>
-    <p class="panel-desc">Cut a segment from an audio file. Output is WAV (native) unless FFmpeg core is loaded for other formats.</p>
+    <p class="panel-desc">Cut a segment from an audio file. Drag the handles (or the selected area) below, or type exact times. Output is WAV (native) unless FFmpeg core is loaded for other formats.</p>
     <div class="op-grid">
       <div class="op-control">
         <label>Start time</label>
@@ -119,13 +120,7 @@
         <div id="trim-duration" class="readout-value">0:00.000</div>
       </div>
     </div>
-    <div class="range-wrap">
-      <div class="range-labels">
-        <span id="range-min-label">0:00.000</span>
-        <span id="range-max-label" style="float:right">0:00.000</span>
-      </div>
-      <input type="range" id="trim-range" min="0" max="1000" value="0">
-    </div>
+    <div id="trim-range"></div>
     <div class="op-actions">
       <button class="btn btn-primary" id="btn-trim-preview">Preview segment</button>
       <button class="btn" id="btn-trim">Trim &amp; download</button>
