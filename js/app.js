@@ -8,6 +8,7 @@ import * as Waveform from './waveform.js';
 import { Operations, cancel } from './audio-operations.js';
 import { MetadataHandler } from './metadata-handler.js';
 import { FFmpegEngine } from './ffmpeg-engine.js';
+import { createTrimRange } from './trim-range.js';
 
 // ---------- UI refs ----------
 const navBtns = document.querySelectorAll('.nav-btn');
@@ -231,31 +232,43 @@ const trimStart = document.getElementById('trim-start');
 const trimEnd = document.getElementById('trim-end');
 const trimFormat = document.getElementById('trim-format');
 const trimDurationEl = document.getElementById('trim-duration');
-const trimRange = document.getElementById('trim-range');
-const rangeMin = document.getElementById('range-min-label');
-const rangeMax = document.getElementById('range-max-label');
+let trimDuration = 0;
+
+const trimRange = createTrimRange(document.getElementById('trim-range'), {
+  format: formatTime,
+  onChange: (start, end) => {
+    trimStart.value = formatTime(start);
+    trimEnd.value = formatTime(end);
+    trimDurationEl.textContent = formatTime(end - start);
+  },
+});
+
+function syncTrimFromInputs() {
+  if (!activeFileItem || trimDuration <= 0) return;
+  const s = parseTime(trimStart.value);
+  const e = parseTime(trimEnd.value);
+  if (s == null || e == null || s < 0 || s >= e || e > trimDuration + 0.0005) return;
+  const clampedEnd = Math.min(e, trimDuration);
+  trimRange.setRange(s, clampedEnd);
+  trimDurationEl.textContent = formatTime(clampedEnd - s);
+}
+trimStart.addEventListener('input', syncTrimFromInputs);
+trimEnd.addEventListener('input', syncTrimFromInputs);
 
 function updateTrimRangeUI() {
-  if (!activeFileItem) return;
+  if (!activeFileItem) {
+    trimDuration = 0;
+    trimRange.setDuration(0);
+    return;
+  }
   const dur = activeFileItem.duration || 0;
-  rangeMin.textContent = formatTime(0);
-  rangeMax.textContent = formatTime(dur);
-  trimRange.max = 1000;
-  trimRange.value = 1000;
+  trimDuration = dur;
+  trimRange.setDuration(dur);
   trimStart.value = formatTime(0);
   trimEnd.value = formatTime(dur);
   trimDurationEl.textContent = formatTime(dur);
 }
 updateTrimRangeUI();
-
-trimRange.addEventListener('input', () => {
-  if (!activeFileItem) return;
-  const dur = activeFileItem.duration || 0;
-  const v = parseFloat(trimRange.value) / 1000;
-  trimStart.value = formatTime(0);
-  trimEnd.value = formatTime(dur * v);
-  trimDurationEl.textContent = formatTime(dur * v);
-});
 
 function validateTrim() {
   const s = parseTime(trimStart.value);
