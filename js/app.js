@@ -28,10 +28,22 @@ const metadata = new MetadataHandler();
 let currentPanel = 'preview';
 let activeFileItem = null;
 let allFileItems = [];
+let batchAborted = false;
+
+// ---------- remembered settings ----------
+const STORE_KEY = 'thrash-audios:ui';
+function readSaved() {
+  try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}') || {}; } catch { return {}; }
+}
+function writeSaved(patch) {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify({ ...readSaved(), ...patch })); } catch { /* storage blocked */ }
+}
+const savedUi = readSaved();
 
 // ---------- navigation ----------
 function showPanel(name) {
   currentPanel = name;
+  writeSaved({ panel: name });
   navBtns.forEach(b => {
     b.classList.toggle('active', b.dataset.feature === name);
   });
@@ -124,6 +136,7 @@ function showStatus(status, message, progress) {
 }
 
 btnCancel.addEventListener('click', () => {
+  batchAborted = true;
   cancel();
   preview.pause();
   setStatus(STATUS.CANCELLED, 'Cancelled by user');
@@ -139,17 +152,26 @@ onStateChange((state) => {
 });
 
 // ---------- results ----------
+function resetResultArea(el) {
+  if (el._urls) {
+    el._urls.forEach((u) => URL.revokeObjectURL(u));
+    el._urls = [];
+  }
+  el.innerHTML = '';
+}
+
 function showResult(containerId, { ok, message, blob, filename }) {
   const el = document.getElementById(containerId);
   el.style.display = 'block';
   el.className = 'result-area ' + (ok ? 'ok' : 'err');
-  el.innerHTML = '';
+  resetResultArea(el);
   const p = document.createElement('p');
   p.textContent = message;
   el.appendChild(p);
   if (blob && filename) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
+    el._urls = [a.href];
     a.download = filename;
     a.textContent = `Download ${filename}`;
     a.className = 'btn btn-primary';
@@ -163,6 +185,44 @@ function showResult(containerId, { ok, message, blob, filename }) {
     pl.style.fontSize = '0.85rem';
     pl.style.color = '#c9a227';
     el.appendChild(pl);
+  }
+}
+
+function showBatchResult(containerId, results, failed) {
+  const el = document.getElementById(containerId);
+  el.style.display = 'block';
+  el.className = 'result-area ' + (results.length ? 'ok' : 'err');
+  resetResultArea(el);
+  el._urls = [];
+  const p = document.createElement('p');
+  p.textContent = results.length
+    ? `Converted ${results.length} file(s)${failed.length ? `; ${failed.length} failed` : ''}.`
+    : 'No files were converted.';
+  el.appendChild(p);
+  results.forEach(({ blob, filename }) => {
+    const row = document.createElement('div');
+    row.style.marginTop = '8px';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    el._urls.push(a.href);
+    a.download = filename;
+    a.textContent = `Download ${filename}`;
+    a.className = 'btn btn-primary';
+    row.appendChild(a);
+    const pl = document.createElement('a');
+    pl.href = a.href;
+    pl.textContent = 'Preview output';
+    pl.style.marginLeft = '8px';
+    pl.style.fontSize = '0.85rem';
+    pl.style.color = '#c9a227';
+    row.appendChild(pl);
+    el.appendChild(row);
+  });
+  if (failed.length) {
+    const err = document.createElement('p');
+    err.style.marginTop = '8px';
+    err.textContent = `Failed: ${failed.join(', ')}`;
+    el.appendChild(err);
   }
 }
 
@@ -236,21 +296,59 @@ document.getElementById('btn-trim').addEventListener('click', async () => {
 
 // ---------- feature: convert ----------
 const convertFormat = document.getElementById('convert-format');
+const convertAllEl = document.getElementById('convert-all');
 document.getElementById('btn-convert').addEventListener('click', async () => {
   if (!activeFileItem) return;
-  try {
-    const res = await Operations.convert({
-      fileItem: activeFileItem,
-      format: convertFormat.value,
-      bitrate: document.getElementById('convert-bitrate').value,
-      rate: document.getElementById('convert-rate').value,
-      channels: document.getElementById('convert-channels').value,
-      onProgress: (p) => setStatus(STATUS.PROCESSING, 'Converting...', p),
-    });
-    if (res) showResult('convert-result', { ok: true, message: 'Conversion complete', blob: res.blob, filename: res.filename });
-  } catch (e) {
-    showResult('convert-result', { ok: false, message: e.message });
-    setStatus(STATUS.FAILED, e.message);
+  const opts = {
+    format: convertFormat.value,
+    bitrate: document.getElementById('convert-bitrate').value,
+    rate: document.getElementById('convert-rate').value,
+    channels: document.getElementById('convert-channels').value,
+  };
+  const useBatch = convertAllEl && convertAllEl.checked && allFileItems.length > 1;
+  batchAborted = false;
+
+  if (!useBatch) {
+    try {
+      const res = await Operations.convert({
+        fileItem: activeFileItem,
+        ...opts,
+        onProgress: (p) => setStatus(STATUS.PROCESSING, 'Converting...', p),
+      });
+      if (res) showResult('convert-result', { ok: true, message: 'Conversion complete', blob: res.blob, filename: res.filename });
+    } catch (e) {
+      showResult('convert-result', { ok: false, message: e.message });
+      setStatus(STATUS.FAILED, e.message);
+    }
+    return;
+  }
+
+  const results = [];
+  const failed = [];
+  for (let i = 0; i < allFileItems.length; i++) {
+    if (batchAborted) break;
+    const item = allFileItems[i];
+    const label = `Converting ${i + 1} of ${allFileItems.length}: ${item.name}`;
+    setStatus(STATUS.PROCESSING, label, 0);
+    try {
+      const res = await Operations.convert({
+        fileItem: item,
+        ...opts,
+        onProgress: (p) => setStatus(STATUS.PROCESSING, label, p),
+      });
+      if (batchAborted) break;
+      if (res) results.push(res);
+    } catch (e) {
+      failed.push(item.name);
+    }
+  }
+  showBatchResult('convert-result', results, failed);
+  if (batchAborted) {
+    setStatus(STATUS.CANCELLED, 'Conversion cancelled');
+  } else if (results.length) {
+    setStatus(STATUS.COMPLETED, 'Conversion complete', 100);
+  } else {
+    setStatus(STATUS.FAILED, 'No files were converted');
   }
 });
 
@@ -452,5 +550,43 @@ document.getElementById('btn-metadata-save').addEventListener('click', async () 
 });
 
 // ---------- init ----------
-// kick off with any pre-selected files (none on fresh load)
-showPanel('preview');
+// Restore saved option values (selects, ranges, numbers) — file selections are never stored.
+const rememberControls = document.querySelectorAll('.feature-panel select[id], .feature-panel input[type="range"][id], .feature-panel input[type="number"][id]');
+function saveOptions() {
+  const options = {};
+  rememberControls.forEach((el) => { options[el.id] = el.value; });
+  writeSaved({ options });
+}
+rememberControls.forEach((el) => {
+  const v = savedUi.options ? savedUi.options[el.id] : undefined;
+  if (v !== undefined) {
+    if (el.tagName === 'SELECT') {
+      if ([...el.options].some((o) => o.value === String(v))) el.value = v;
+    } else {
+      el.value = v;
+    }
+  }
+  el.addEventListener('change', saveOptions);
+  el.addEventListener('input', saveOptions);
+});
+// Refresh dependent UI after restoring values.
+const volumePctEl = document.getElementById('volume-pct');
+if (volumePctEl) volumePctEl.dispatchEvent(new Event('input'));
+
+// Ctrl/Cmd+Enter runs the primary action of the active panel.
+document.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.key !== 'Enter') return;
+  const target = e.target;
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+    if (!(target.tagName === 'INPUT' && target.type === 'file')) return;
+  }
+  const panel = document.querySelector('.feature-panel.active');
+  if (!panel) return;
+  const btn = panel.querySelector('.btn-primary');
+  if (!btn || btn.disabled) return;
+  e.preventDefault();
+  btn.click();
+});
+
+const initialPanel = savedUi.panel && document.getElementById('panel-' + savedUi.panel) ? savedUi.panel : 'preview';
+showPanel(initialPanel);

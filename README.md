@@ -30,7 +30,7 @@
 ## Features
 - **Audio Visualizer:** decode samples locally — render waveform, spectrum, playback position, and format metadata without uploading.
 - **Audio Trimmer:** cut a start-to-end segment — native WAV export, FFmpeg.wasm for other formats.
-- **Audio Converter:** switch between WAV, MP3, AAC, FLAC, OGG, Opus, M4A — bitrate, sample rate, and channels respected.
+- **Audio Converter:** switch between WAV, MP3, AAC, FLAC, OGG, Opus, M4A — bitrate, sample rate, and channels respected. Turn on "Convert all loaded files" to convert the whole queue in one pass, with a download link for each result.
 - **Volume Adjuster:** boost or cut 25%–200% — clipping warning when amplification may distort.
 - **Audio Merger:** join multiple files in chosen order — combined duration shown, originals untouched. Files with different sample rates and channel layouts are converted to a common format.
 - **Metadata Editor:** read tags from MP3 (ID3v2), FLAC/OGG/Opus (Vorbis comments), M4A/AAC (MP4 atoms) and WAV (INFO); edit and save ID3v2.4 tags for MP3.
@@ -57,6 +57,8 @@ python3 -m http.server 8000
 # 3. Set start/end, format, or gain
 # 4. Download the local output
 ```
+
+Options and the active tool are remembered in local storage. Press `Ctrl+Enter` (`Cmd+Enter` on macOS) to run the active tool.
 
 ## FFmpeg.wasm core
 | Type | Content | Fields |
