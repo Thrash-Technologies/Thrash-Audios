@@ -32,7 +32,8 @@
 - **Audio Trimmer:** cut a start-to-end segment — native WAV export, FFmpeg.wasm for other formats.
 - **Audio Converter:** switch between WAV, MP3, AAC, FLAC, OGG, Opus, M4A — bitrate, sample rate, and channels respected.
 - **Volume Adjuster:** boost or cut 25%–200% — clipping warning when amplification may distort.
-- **Audio Merger:** join multiple files in chosen order — combined duration shown, originals untouched.
+- **Audio Merger:** join multiple files in chosen order — combined duration shown, originals untouched. Files with different sample rates and channel layouts are converted to a common format.
+- **Metadata Editor:** read tags from MP3 (ID3v2), FLAC/OGG/Opus (Vorbis comments), M4A/AAC (MP4 atoms) and WAV (INFO); edit and save ID3v2.4 tags for MP3.
 
 ## Runs fully in the browser
 
