@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#171717">
+<meta name="theme-color" content="#1b1b1b">
 <script src="coi-serviceworker.min.js"></script>
 <script>
   // One-time reload so the COOP/COEP service worker can take control.
@@ -24,7 +24,7 @@
 <header class="shell-header">
   <div class="shell-brand">
     <span class="brand-mark">τ</span>
-    <span class="brand-name">Thrash Audio Tools</span>
+    <span class="brand-name wordmark">Thrash Audio Tools</span>
   </div>
   <div class="shell-notes">Local-first &bull; No uploads &bull; No accounts &bull; No cloud</div>
 </header>
@@ -177,6 +177,11 @@
           <option value="2" selected>Stereo</option>
         </select>
       </div>
+    </div>
+    <div class="op-control full">
+      <label class="checkbox-row" style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+        <input type="checkbox" id="convert-all"> Convert all loaded files
+      </label>
     </div>
     <div class="op-actions">
       <button class="btn btn-primary" id="btn-convert">Convert &amp; download</button>
