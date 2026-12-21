@@ -1,7 +1,7 @@
 /**
  * file-handler.js — file input, drag-and-drop, validation, reading.
  */
-import { AppState, setState, setStatus, STATUS, bytesToSize, formatTime, createObjectURL, revokeAllObjectURLs } from './core.js';
+import { AppState, setState, STATUS, bytesToSize, formatTime, createObjectURL, revokeAllObjectURLs } from './core.js';
 
 const SUPPORTED_TYPES = [
   'audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav', 'audio/wave',
@@ -49,12 +49,15 @@ export class FileHandler {
       if (res.ok) valid.push({ file, ...res });
       else errors.push({ name: file.name, reason: res.reason });
     }
-    if (errors.length) {
-      setStatus(STATUS.FAILED, errors.map(e => `${e.name}: ${e.reason}`).join('; '));
-    }
+    const errorMsg = errors.map(e => `${e.name}: ${e.reason}`).join('; ');
     const items = await Promise.all(valid.map(v => this.buildItem(v.file)));
     AppState.files = items;
-    setState({ files: items, activeFile: items[0] || null, status: STATUS.IDLE, message: '' });
+    setState({
+      files: items,
+      activeFile: items[0] || null,
+      status: errors.length ? STATUS.FAILED : STATUS.IDLE,
+      message: errors.length ? errorMsg : '',
+    });
     this.render();
     this.onFilesChange && this.onFilesChange(items);
     return items;
@@ -86,7 +89,9 @@ export class FileHandler {
     return new Promise((resolve, reject) => {
       const audio = new Audio();
       const url = URL.createObjectURL(file);
+      let timer = null;
       const cleanup = () => {
+        if (timer) clearTimeout(timer);
         URL.revokeObjectURL(url);
         audio.removeEventListener('loadedmetadata', onMeta);
         audio.removeEventListener('error', onErr);
@@ -98,7 +103,7 @@ export class FileHandler {
       audio.preload = 'metadata';
       audio.src = url;
       // timeout guard
-      setTimeout(() => { cleanup(); resolve(null); }, 10000);
+      timer = setTimeout(() => { cleanup(); resolve(null); }, 10000);
     });
   }
 
@@ -126,10 +131,10 @@ export class FileHandler {
   }
 
   remove(index) {
-    const removed = AppState.files.splice(index, 1, 1);
+    const removed = AppState.files.splice(index, 1);
+    if (!removed.length) return;
     // revoke removed item url
     try { URL.revokeObjectURL(removed[0].url); } catch (e) {}
-    AppState.files = AppState.files.filter(Boolean);
     if (AppState.activeFile && AppState.activeFile.name === removed[0].name) {
       AppState.activeFile = AppState.files[0] || null;
     }

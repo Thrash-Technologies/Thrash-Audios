@@ -140,40 +140,63 @@ function trimNative(buffer, start, end) {
   return encodeWAVBlob(out, out.sampleRate, out.numberOfChannels);
 }
 
+async function resampleBuffer(buf, targetRate) {
+  if (buf.sampleRate === targetRate) return buf;
+  const frameCount = Math.max(1, Math.ceil(buf.duration * targetRate));
+  const offline = new OfflineCtx(buf.numberOfChannels, frameCount, targetRate);
+  const src = offline.createBufferSource();
+  src.buffer = buf;
+  src.connect(offline.destination);
+  src.start(0);
+  return offline.startRendering();
+}
+
 function mergeNative(fileItems, onProgress) {
-  return new Promise(async (resolve) => {
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    const buffers = [];
-    let totalLength = 0;
-    let sampleRate = 44100;
-    for (const item of fileItems) {
-      if (abort) { resolve(null); return; }
-      const ab = await item.file.arrayBuffer();
-      const ctx = new Ctx();
-      const buf = await ctx.decodeAudioData(ab);
-      await ctx.close();
-      buffers.push(buf);
-      totalLength += buf.length;
-      sampleRate = buf.sampleRate || sampleRate;
-      onProgress && onProgress(buffers.length / fileItems.length * 60 + 20);
-    }
-
-    const channels = buffers[0].numberOfChannels;
-    const offline = new OfflineCtx(channels, totalLength, sampleRate);
-    const out = offline.createBuffer(channels, totalLength, sampleRate);
-    let offset = 0;
-    for (const buf of buffers) {
-      for (let c = 0; c < channels; c++) {
-        const src = c < buf.numberOfChannels ? buf.getChannelData(c) : new Float32Array(buf.length);
-        out.copyToChannel(src, c, offset);
+  return new Promise(async (resolve, reject) => {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      const decoded = [];
+      for (const item of fileItems) {
+        if (abort) { resolve(null); return; }
+        const ab = await item.file.arrayBuffer();
+        const ctx = new Ctx();
+        const buf = await ctx.decodeAudioData(ab);
+        await ctx.close();
+        decoded.push(buf);
+        onProgress && onProgress(decoded.length / fileItems.length * 50 + 10);
       }
-      offset += buf.length;
-    }
 
-    const blob = encodeWAVBlob(out, out.sampleRate, out.numberOfChannels);
-    setStatus(STATUS.COMPLETED, 'Merge complete', 100);
-    const name = fileItems.map(f => f.name.replace(/\.[^/.]+$/, '')).join('_') + '_merged.wav';
-    resolve({ blob, filename: name });
+      const targetRate = decoded[0].sampleRate || 44100;
+      const buffers = [];
+      let totalLength = 0;
+      let channels = 1;
+      for (let i = 0; i < decoded.length; i++) {
+        if (abort) { resolve(null); return; }
+        const resampled = await resampleBuffer(decoded[i], targetRate);
+        buffers.push(resampled);
+        totalLength += resampled.length;
+        channels = Math.max(channels, resampled.numberOfChannels);
+        onProgress && onProgress(60 + ((i + 1) / decoded.length) * 25);
+      }
+
+      const offline = new OfflineCtx(channels, totalLength, targetRate);
+      const out = offline.createBuffer(channels, totalLength, targetRate);
+      let offset = 0;
+      for (const buf of buffers) {
+        for (let c = 0; c < channels; c++) {
+          const src = c < buf.numberOfChannels ? buf.getChannelData(c) : buf.getChannelData(0);
+          out.copyToChannel(src, c, offset);
+        }
+        offset += buf.length;
+      }
+
+      const blob = encodeWAVBlob(out, out.sampleRate, out.numberOfChannels);
+      setStatus(STATUS.COMPLETED, 'Merge complete', 100);
+      const name = fileItems.map(f => f.name.replace(/\.[^/.]+$/, '')).join('_') + '_merged.wav';
+      resolve({ blob, filename: name });
+    } catch (e) {
+      reject(e);
+    }
   });
 }
 

@@ -1,12 +1,13 @@
 /**
  * app.js — main application wiring.
  */
-import { AppState, setState, setStatus, STATUS, onStateChange, formatTime, bytesToSize, revokeAllObjectURLs } from './core.js';
+import { AppState, setState, setStatus, STATUS, onStateChange, formatTime, parseTime, bytesToSize, revokeAllObjectURLs } from './core.js';
 import { FileHandler } from './file-handler.js';
 import { AudioPreview } from './audio-preview.js';
 import * as Waveform from './waveform.js';
 import { Operations, cancel } from './audio-operations.js';
 import { MetadataHandler } from './metadata-handler.js';
+import { FFmpegEngine } from './ffmpeg-engine.js';
 
 // ---------- UI refs ----------
 const navBtns = document.querySelectorAll('.nav-btn');
@@ -47,7 +48,10 @@ function showPanel(name) {
   }
   if (name === 'preview' && activeFileItem) {
     preview.load(activeFileItem);
-    loadWaveformFor(activeFileItem, false);
+    loadWaveformFor(activeFileItem, true);
+  }
+  if (name === 'trim' && activeFileItem && (!trimStart.value || !trimEnd.value)) {
+    updateTrimRangeUI();
   }
   clearStatus();
 }
@@ -59,12 +63,18 @@ const fileHandler = new FileHandler({
   onFilesChange: (items) => {
     allFileItems = items;
     activeFileItem = items[0] || null;
-    if (currentPanel === 'preview' || currentPanel === 'trim' || currentPanel === 'convert' ||
-        currentPanel === 'volume' || currentPanel === 'metadata') {
-      if (activeFileItem) {
-        preview.load(activeFileItem);
-        loadWaveformFor(activeFileItem, currentPanel === 'preview');
+    if (activeFileItem) {
+      preview.load(activeFileItem);
+      loadWaveformFor(activeFileItem, currentPanel === 'preview');
+      updateFileMetaDisplay();
+      updateTrimRangeUI();
+      if (currentPanel === 'metadata') {
+        renderMetaForm();
+        loadMetadataFor(activeFileItem);
       }
+    } else {
+      preview.unload();
+      Waveform.teardown();
       updateFileMetaDisplay();
     }
     if (currentPanel === 'merge') renderMergeList();
@@ -120,6 +130,10 @@ btnCancel.addEventListener('click', () => {
   statusCard.style.display = 'none';
 });
 
+btnReset.addEventListener('click', () => {
+  FFmpegEngine.reset();
+});
+
 onStateChange((state) => {
   showStatus(state.status, state.message, state.progress);
 });
@@ -173,7 +187,6 @@ function updateTrimRangeUI() {
   trimDurationEl.textContent = formatTime(dur);
 }
 updateTrimRangeUI();
-onStateChange(() => { if (currentPanel === 'trim') updateTrimRangeUI(); });
 
 trimRange.addEventListener('input', () => {
   if (!activeFileItem) return;
@@ -429,7 +442,8 @@ document.getElementById('btn-metadata-save').addEventListener('click', async () 
   }
   try {
     const blob = await metadata.write(activeFileItem);
-    const name = activeFileItem.name.replace(/\.[^/.]+$/, '') + '_tagged.mp3';
+    const ext = activeFileItem.ext || '.mp3';
+    const name = activeFileItem.name.replace(/\.[^/.]+$/, '') + '_tagged' + ext;
     showResult('metadata-result', { ok: true, message: 'Metadata saved', blob, filename: name });
   } catch (e) {
     showResult('metadata-result', { ok: false, message: e.message });
@@ -438,24 +452,5 @@ document.getElementById('btn-metadata-save').addEventListener('click', async () 
 });
 
 // ---------- init ----------
-fileHandler.onFilesChange = (items) => {
-  allFileItems = items;
-  activeFileItem = items[0] || null;
-  if (activeFileItem) {
-    preview.load(activeFileItem);
-    loadWaveformFor(activeFileItem, currentPanel === 'preview');
-    updateFileMetaDisplay();
-    if (currentPanel === 'metadata') {
-      renderMetaForm();
-      loadMetadataFor(activeFileItem);
-    }
-  } else {
-    preview.unload();
-    Waveform.teardown();
-    updateFileMetaDisplay();
-  }
-  if (currentPanel === 'merge') renderMergeList();
-};
-
 // kick off with any pre-selected files (none on fresh load)
 showPanel('preview');

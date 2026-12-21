@@ -2,10 +2,11 @@
  * waveform.js — Web Audio API waveform rendering, playback position, seeking,
  * and optional frequency spectrum.
  */
-import { setStatus } from './core.js';
+import { formatTime } from './core.js';
 
 const CANVAS_WAVE = document.getElementById('waveform-canvas');
 const CANVAS_SPEC = document.getElementById('spectrum-canvas');
+const ANALYSER_WRAP = document.getElementById('analyser-wrap');
 
 let audioCtx = null;
 let analyser = null;
@@ -14,6 +15,8 @@ let animationId = null;
 let duration = 0;
 let waveformData = null; // Float32Array length = POINTS
 let onSeek = null;
+let currentItem = null;
+let cachedBuffer = null;
 
 const POINTS = 512; // downsampled waveform points
 
@@ -31,22 +34,36 @@ async function awaitResume() {
   try { await audioCtx.resume(); } catch (e) { /* ignore */ }
 }
 
+function resumeOnGesture() {
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  }
+}
+document.addEventListener('pointerdown', resumeOnGesture, { passive: true });
+document.addEventListener('keydown', resumeOnGesture);
+
 export async function loadWaveform(fileItem, { onSeekCallback, showSpectrum = false } = {}) {
   ensureAudioContext();
   onSeek = onSeekCallback;
-  const arrayBuffer = await fileItem.file.arrayBuffer();
-  const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+  let audioBuffer = cachedBuffer;
+  if (fileItem !== currentItem || !audioBuffer) {
+    const arrayBuffer = await fileItem.file.arrayBuffer();
+    audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+    currentItem = fileItem;
+    cachedBuffer = audioBuffer;
+  }
   duration = audioBuffer.duration;
   waveformData = downsample(audioBuffer, POINTS);
   drawWaveform();
   if (showSpectrum) {
+    if (ANALYSER_WRAP) ANALYSER_WRAP.style.display = 'block';
     CANVAS_SPEC.style.display = 'block';
     startSpectrum(audioBuffer);
   } else {
     stopSpectrum();
+    if (ANALYSER_WRAP) ANALYSER_WRAP.style.display = 'none';
     CANVAS_SPEC.style.display = 'none';
   }
-  setStatus('Idle', `Waveform ready • ${formatTime(duration)}`);
   return { duration, audioBuffer };
 }
 
@@ -142,14 +159,19 @@ function onCanvasDown(ev) {
 
 function startSpectrum(audioBuffer) {
   stopSpectrum();
-  const Ctx = window.AudioContext || window.webkitAudioContext;
-  audioCtx = new Ctx();
+  ensureAudioContext();
   analyser = audioCtx.createAnalyser();
   analyser.fftSize = 2048;
+  // Analyse silently: keep the graph running through a zero-gain node so the
+  // file does not auto-play when it loads.
+  const silentGain = audioCtx.createGain();
+  silentGain.gain.value = 0;
   source = audioCtx.createBufferSource();
   source.buffer = audioBuffer;
+  source.loop = true;
   source.connect(analyser);
-  analyser.connect(audioCtx.destination);
+  analyser.connect(silentGain);
+  silentGain.connect(audioCtx.destination);
   source.start(0);
   drawSpectrum();
 }
@@ -189,11 +211,15 @@ function stopSpectrum() {
 
 export function teardown() {
   stopSpectrum();
+  if (ANALYSER_WRAP) ANALYSER_WRAP.style.display = 'none';
+  if (CANVAS_SPEC) CANVAS_SPEC.style.display = 'none';
   try { if (audioCtx && audioCtx.state !== 'closed') audioCtx.close(); } catch (e) {}
   audioCtx = null;
   source = null;
   analyser = null;
   waveformData = null;
+  currentItem = null;
+  cachedBuffer = null;
   duration = 0;
   onSeek = null;
   const ctx = CANVAS_WAVE.getContext('2d');
