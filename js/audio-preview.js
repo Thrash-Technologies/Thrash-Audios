@@ -1,9 +1,7 @@
 /**
  * audio-preview.js — native HTML audio preview.
  */
-import { setStatus, createObjectURL, revokeAllObjectURLs, formatTime } from './core.js';
-
-const STATUS = { IDLE: 'Idle', PROCESSING: 'Processing', COMPLETED: 'Completed', FAILED: 'Failed' };
+import { formatTime } from './core.js';
 
 export class AudioPreview {
   constructor() {
@@ -24,7 +22,7 @@ export class AudioPreview {
   load(fileItem) {
     this.unload();
     if (!fileItem) return;
-    this.currentUrl = createObjectURL(fileItem.file);
+    this.currentUrl = URL.createObjectURL(fileItem.file);
     this.audio.src = this.currentUrl;
     this.duration = fileItem.duration || 0;
     this.durEl.textContent = this.duration > 0 ? formatTime(this.duration) : '0:00';
@@ -37,13 +35,28 @@ export class AudioPreview {
   play() { return this.audio.play(); }
   pause() { this.audio.pause(); }
 
+  // Play from start to end, then return to the start. Pausing cancels the stop.
+  async playSegment(start, end) {
+    this.pause();
+    if (this._segment) this.audio.removeEventListener('timeupdate', this._segment);
+    this.audio.currentTime = start;
+    const check = this._segment = () => {
+      const done = this.audio.currentTime >= end;
+      if (!done && !this.audio.paused) return;
+      this.audio.removeEventListener('timeupdate', check);
+      if (done) { this.pause(); this.audio.currentTime = start; }
+    };
+    await this.audio.play();
+    this.audio.addEventListener('timeupdate', check);
+  }
+
   unload() {
     this.pause();
     if (this.currentUrl) {
       try { URL.revokeObjectURL(this.currentUrl); } catch (e) {}
       this.currentUrl = null;
     }
-    this.audio.src = '';
+    this.audio.removeAttribute('src');
     this.audio.load();
     this.duration = 0;
     this.durEl.textContent = '0:00';
@@ -52,7 +65,7 @@ export class AudioPreview {
   }
 
   onTimeUpdate() {
-    if (this.audio.duration) this.duration = this.audio.duration;
+    if (Number.isFinite(this.audio.duration)) this.duration = this.audio.duration;
     const pct = this.duration > 0 ? (this.audio.currentTime / this.duration) * 1000 : 0;
     this.seek.value = pct;
     this.currentEl.textContent = formatTime(this.audio.currentTime);

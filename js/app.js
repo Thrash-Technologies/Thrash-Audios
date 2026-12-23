@@ -1,12 +1,12 @@
 /**
  * app.js — main application wiring.
  */
-import { AppState, setState, setStatus, STATUS, onStateChange, formatTime, parseTime, bytesToSize, revokeAllObjectURLs } from './core.js';
+import { AppState, setStatus, STATUS, onStateChange, formatTime, parseTime, bytesToSize } from './core.js';
 import { FileHandler } from './file-handler.js';
 import { AudioPreview } from './audio-preview.js';
 import * as Waveform from './waveform.js';
-import { Operations, cancel } from './audio-operations.js';
-import { MetadataHandler } from './metadata-handler.js';
+import { Operations, cancel, decodeFile, sniffSampleRate } from './audio-operations.js';
+import { MetadataHandler, canWriteTags } from './metadata-handler.js';
 import { FFmpegEngine } from './ffmpeg-engine.js';
 import { createTrimRange } from './trim-range.js';
 
@@ -30,6 +30,7 @@ let currentPanel = 'preview';
 let activeFileItem = null;
 let allFileItems = [];
 let batchAborted = false;
+let volumePreview = null; // { ctx, gain } while the volume preview plays
 
 // ---------- remembered settings ----------
 const STORE_KEY = 'thrash-audios:ui';
@@ -55,13 +56,13 @@ function showPanel(name) {
   fileCard.style.display = 'block';
   // merge panel has its own inline list
   if (name === 'merge') renderMergeList();
-  if (name === 'metadata' && activeFileItem) {
-    renderMetaForm();
-    loadMetadataFor(activeFileItem);
-  }
+  if (name !== 'volume') stopVolumePreview();
+  if (name === 'metadata') loadMetadataFor(activeFileItem);
   if (name === 'preview' && activeFileItem) {
     preview.load(activeFileItem);
     loadWaveformFor(activeFileItem, true);
+  } else {
+    Waveform.stopSpectrum();
   }
   if (name === 'trim' && activeFileItem && (!trimStart.value || !trimEnd.value)) {
     updateTrimRangeUI();
@@ -75,17 +76,22 @@ navBtns.forEach(b => b.addEventListener('click', () => showPanel(b.dataset.featu
 const fileHandler = new FileHandler({
   onFilesChange: (items) => {
     allFileItems = items;
-    activeFileItem = items[0] || null;
-    if (activeFileItem) {
+    const previous = activeFileItem;
+    activeFileItem = AppState.activeFile;
+    if (activeFileItem && activeFileItem === previous) {
+      // The list changed but the file in use did not: keep its settings.
+    } else if (activeFileItem) {
+      stopVolumePreview();
       preview.load(activeFileItem);
       loadWaveformFor(activeFileItem, currentPanel === 'preview');
       updateFileMetaDisplay();
       updateTrimRangeUI();
-      if (currentPanel === 'metadata') {
-        renderMetaForm();
-        loadMetadataFor(activeFileItem);
-      }
+      if (currentPanel === 'metadata') loadMetadataFor(activeFileItem);
     } else {
+      stopVolumePreview();
+      updateTrimRangeUI();
+      loadMetadataFor(null);
+      document.getElementById('preview-meta').innerHTML = '';
       preview.unload();
       Waveform.teardown();
       updateFileMetaDisplay();
@@ -97,6 +103,10 @@ const fileHandler = new FileHandler({
 function updateFileMetaDisplay() {
   const el = document.getElementById('file-meta');
   if (!activeFileItem) { el.textContent = ''; return; }
+  if (allFileItems.length > 1) {
+    el.textContent = `Using ${activeFileItem.name}. Click another file to switch.`;
+    return;
+  }
   const d = activeFileItem.duration != null ? ` • ${formatTime(activeFileItem.duration)}` : '';
   el.textContent = `${activeFileItem.name} • ${bytesToSize(activeFileItem.size)}${d}`;
 }
@@ -105,11 +115,36 @@ function updateFileMetaDisplay() {
 async function loadWaveformFor(item, spectrum) {
   if (!item) return;
   try {
-    await Waveform.loadWaveform(item, { onSeekCallback: (t) => previewSeek(t), showSpectrum: spectrum });
+    const loaded = await Waveform.loadWaveform(item, { onSeekCallback: (t) => previewSeek(t), showSpectrum: spectrum });
+    if (!loaded || item !== activeFileItem) return;
+    if (item.duration == null) { // the browser could not tell from the header
+      item.duration = loaded.duration;
+      updateFileMetaDisplay();
+      updateTrimRangeUI();
+    }
+    showProperties(item, loaded.audioBuffer);
     Waveform.drawPlaybackPosition(preview.audio.currentTime);
   } catch (e) {
     console.warn('Waveform load failed', e);
   }
+}
+
+async function showProperties(item, buffer) {
+  const rate = sniffSampleRate(new DataView(await item.file.arrayBuffer()));
+  if (item !== activeFileItem) return;
+  const el = document.getElementById('preview-meta');
+  el.innerHTML = '';
+  const channels = { 1: 'Mono', 2: 'Stereo' }[buffer.numberOfChannels] || String(buffer.numberOfChannels);
+  [['Format', item.ext.slice(1).toUpperCase()], ['Duration', formatTime(item.duration)],
+    ['Sample rate', rate ? `${rate} Hz` : 'Unknown'], ['Channels', channels],
+    ['Size', bytesToSize(item.size)]].forEach(([label, value]) => {
+    const cell = document.createElement('div');
+    const name = document.createElement('span');
+    name.className = 'status-label';
+    name.textContent = `${label}: `;
+    cell.append(name, value);
+    el.appendChild(cell);
+  });
 }
 
 function previewSeek(time) {
@@ -121,13 +156,14 @@ preview.audio.addEventListener('timeupdate', () => {
 });
 
 // ---------- status ----------
+const isWorking = () => AppState.status === STATUS.PROCESSING || AppState.status === STATUS.LOADING;
+
 function clearStatus() {
-  statusCard.style.display = 'none';
-  setStatus(STATUS.IDLE, '');
+  if (!isWorking()) setStatus(STATUS.IDLE, '', 0);
 }
 
 function showStatus(status, message, progress) {
-  statusCard.style.display = 'block';
+  statusCard.style.display = status === STATUS.IDLE && !message ? 'none' : 'block';
   statusValue.textContent = status;
   progressValue.textContent = progress != null ? `${progress}%` : '';
   if (progress != null) progressFill.style.width = `${progress}%`;
@@ -139,9 +175,6 @@ function showStatus(status, message, progress) {
 btnCancel.addEventListener('click', () => {
   batchAborted = true;
   cancel();
-  preview.pause();
-  setStatus(STATUS.CANCELLED, 'Cancelled by user');
-  statusCard.style.display = 'none';
 });
 
 btnReset.addEventListener('click', () => {
@@ -151,6 +184,30 @@ btnReset.addEventListener('click', () => {
 onStateChange((state) => {
   showStatus(state.status, state.message, state.progress);
 });
+
+// ---------- one operation at a time ----------
+let busy = false;
+const actionButtons = ['btn-trim', 'btn-convert', 'btn-volume', 'btn-merge'].map((id) => document.getElementById(id));
+
+function onAction(id, work) {
+  document.getElementById(id).addEventListener('click', async () => {
+    if (busy) return;
+    busy = true;
+    actionButtons.forEach((b) => { b.disabled = true; });
+    try {
+      await work();
+    } finally {
+      busy = false;
+      actionButtons.forEach((b) => { b.disabled = false; });
+    }
+  });
+}
+
+function requireActiveFile(resultId) {
+  if (activeFileItem) return true;
+  showResult(resultId, { ok: false, message: 'Select an audio file first' });
+  return false;
+}
 
 // ---------- results ----------
 function resetResultArea(el) {
@@ -230,7 +287,6 @@ function showBatchResult(containerId, results, failed) {
 // ---------- feature: trim ----------
 const trimStart = document.getElementById('trim-start');
 const trimEnd = document.getElementById('trim-end');
-const trimFormat = document.getElementById('trim-format');
 const trimDurationEl = document.getElementById('trim-duration');
 let trimDuration = 0;
 
@@ -276,29 +332,26 @@ function validateTrim() {
   if (s == null || e == null) throw new Error('Enter valid start and end times (e.g. 0:00.000)');
   if (s >= e) throw new Error('Start time must be earlier than end time');
   const dur = activeFileItem.duration || 0;
-  if (e > dur) throw new Error(`End time exceeds audio duration (${formatTime(dur)})`);
-  return { s, e };
+  if (s < 0 || (dur && e > dur + 0.05)) throw new Error(`End time exceeds audio duration (${formatTime(dur)})`);
+  return { s, e: dur ? Math.min(e, dur) : e };
 }
 
 document.getElementById('btn-trim-preview').addEventListener('click', async () => {
+  if (!requireActiveFile('trim-result')) return;
   try {
     const { s, e } = validateTrim();
-    previewSeek(s);
-    preview.audio.currentTime = s;
-    await preview.play();
-    setTimeout(() => { preview.pause(); preview.audio.currentTime = s; }, (e - s) * 1000);
+    await preview.playSegment(s, e);
   } catch (e) { showResult('trim-result', { ok: false, message: e.message }); }
 });
 
-document.getElementById('btn-trim').addEventListener('click', async () => {
-  if (!activeFileItem) return;
+onAction('btn-trim', async () => {
+  if (!requireActiveFile('trim-result')) return;
   try {
+    validateTrim();
     const res = await Operations.trim({
       fileItem: activeFileItem,
       start: trimStart.value,
       end: trimEnd.value,
-      format: trimFormat.value,
-      onProgress: (p) => setStatus(STATUS.PROCESSING, 'Trimming...', p),
     });
     if (res) showResult('trim-result', { ok: true, message: 'Segment exported', blob: res.blob, filename: res.filename });
   } catch (e) {
@@ -310,8 +363,8 @@ document.getElementById('btn-trim').addEventListener('click', async () => {
 // ---------- feature: convert ----------
 const convertFormat = document.getElementById('convert-format');
 const convertAllEl = document.getElementById('convert-all');
-document.getElementById('btn-convert').addEventListener('click', async () => {
-  if (!activeFileItem) return;
+onAction('btn-convert', async () => {
+  if (!requireActiveFile('convert-result')) return;
   const opts = {
     format: convertFormat.value,
     bitrate: document.getElementById('convert-bitrate').value,
@@ -338,10 +391,11 @@ document.getElementById('btn-convert').addEventListener('click', async () => {
 
   const results = [];
   const failed = [];
-  for (let i = 0; i < allFileItems.length; i++) {
+  const queue = [...allFileItems];
+  for (let i = 0; i < queue.length; i++) {
     if (batchAborted) break;
-    const item = allFileItems[i];
-    const label = `Converting ${i + 1} of ${allFileItems.length}: ${item.name}`;
+    const item = queue[i];
+    const label = `Converting ${i + 1} of ${queue.length}: ${item.name}`;
     setStatus(STATUS.PROCESSING, label, 0);
     try {
       const res = await Operations.convert({
@@ -352,7 +406,7 @@ document.getElementById('btn-convert').addEventListener('click', async () => {
       if (batchAborted) break;
       if (res) results.push(res);
     } catch (e) {
-      failed.push(item.name);
+      failed.push(`${item.name} (${e.message})`);
     }
   }
   showBatchResult('convert-result', results, failed);
@@ -377,48 +431,77 @@ const volumePresets = document.getElementById('volume-presets');
   btn.type = 'button';
   btn.className = 'preset-btn';
   btn.textContent = p + '%';
+  btn.dataset.percent = p;
   btn.addEventListener('click', () => {
     volumePct.value = p;
-    volumePctVal.textContent = p + '%';
-    volumeCustom.value = p;
-    updatePresetUI(btn);
     volumePct.dispatchEvent(new Event('input'));
   });
   volumePresets.appendChild(btn);
 });
-function updatePresetUI(active) {
-  volumePresets.querySelectorAll('.preset-btn').forEach(b => b.classList.toggle('active', b === active));
+// The number field holds the exact value; the slider only covers 0 to 300.
+function volumePercent() {
+  return Math.max(0, Math.min(1000, parseInt(volumeCustom.value, 10) || 0));
+}
+function updateVolumeUI() {
+  const v = volumePercent();
+  volumePctVal.textContent = v + '%';
+  volumeClip.style.display = v > 100 ? 'block' : 'none';
+  volumePresets.querySelectorAll('.preset-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.percent) === v));
+  if (volumePreview) volumePreview.gain.gain.value = v / 100;
 }
 
 volumePct.addEventListener('input', () => {
-  volumePctVal.textContent = volumePct.value + '%';
   volumeCustom.value = volumePct.value;
-  volumeClip.style.display = volumePct.value > 100 ? 'block' : 'none';
+  updateVolumeUI();
 });
 volumeCustom.addEventListener('input', () => {
-  const v = Math.max(0, Math.min(1000, parseInt(volumeCustom.value, 10) || 0));
-  volumePct.value = v;
-  volumePctVal.textContent = v + '%';
-  volumeClip.style.display = v > 100 ? 'block' : 'none';
+  volumePct.value = volumePercent();
+  updateVolumeUI();
 });
 
-document.getElementById('btn-volume-preview').addEventListener('click', async () => {
-  if (!activeFileItem) return;
-  // preview just plays original; full preview needs offline render (skip for brevity)
-  previewSeek(0);
-  await preview.play();
+// Plays the file with the chosen gain; the slider changes it while it plays.
+const btnVolumePreview = document.getElementById('btn-volume-preview');
+
+function stopVolumePreview() {
+  if (volumePreview) volumePreview.ctx.close();
+  volumePreview = null;
+  btnVolumePreview.textContent = 'Preview';
+}
+
+btnVolumePreview.addEventListener('click', async () => {
+  if (volumePreview) { stopVolumePreview(); return; }
+  if (!requireActiveFile('volume-result')) return;
+  const item = activeFileItem;
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const gain = ctx.createGain();
+  gain.gain.value = volumePercent() / 100;
+  gain.connect(ctx.destination);
+  const current = volumePreview = { ctx, gain };
+  btnVolumePreview.textContent = 'Stop preview';
+  preview.pause();
+  try {
+    const buffer = await decodeFile(item);
+    if (volumePreview !== current) return; // stopped while decoding
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(gain);
+    source.onended = () => { if (volumePreview === current) stopVolumePreview(); };
+    source.start();
+  } catch (e) {
+    if (volumePreview === current) stopVolumePreview();
+    showResult('volume-result', { ok: false, message: e.message });
+  }
 });
 
-document.getElementById('btn-volume').addEventListener('click', async () => {
-  if (!activeFileItem) return;
+onAction('btn-volume', async () => {
+  if (!requireActiveFile('volume-result')) return;
   try {
     const res = await Operations.volume({
       fileItem: activeFileItem,
-      percent: parseInt(volumePct.value, 10),
-      onProgress: (p) => setStatus(STATUS.PROCESSING, 'Adjusting volume...', p),
+      percent: volumePercent(),
     });
     if (res) {
-      const msg = res.clipped ? 'Adjusted (clipping may occur above 0 dB)' : 'Volume adjusted';
+      const msg = res.clipped ? 'Volume adjusted. Some peaks went above the maximum level and were clipped.' : 'Volume adjusted';
       showResult('volume-result', { ok: true, message: msg, blob: res.blob, filename: res.filename });
     }
   } catch (e) {
@@ -440,7 +523,7 @@ function renderMergeList() {
     el.querySelector('.merge-name').textContent = item.name;
     el.querySelector('.merge-dur').textContent = item.duration != null ? formatTime(item.duration) : '–';
     el.querySelector('.btn-remove').addEventListener('click', () => {
-      fileHandler.remove(allFileItems.findIndex(f => f.name === item.name));
+      fileHandler.remove(i);
     });
     el.querySelector('.btn-move[data-dir="up"]').addEventListener('click', () => moveMerge(i, i - 1));
     el.querySelector('.btn-move[data-dir="down"]').addEventListener('click', () => moveMerge(i, i + 1));
@@ -465,7 +548,7 @@ function updateMergeDuration() {
   mergeDuration.textContent = any ? `Combined duration: ${formatTime(total)}` : 'Combined duration: –';
 }
 
-document.getElementById('btn-merge').addEventListener('click', async () => {
+onAction('btn-merge', async () => {
   if (allFileItems.length < 2) {
     showResult('merge-result', { ok: false, message: 'Add at least two audio files' });
     return;
@@ -473,7 +556,6 @@ document.getElementById('btn-merge').addEventListener('click', async () => {
   try {
     const res = await Operations.merge({
       fileItems: allFileItems,
-      format: 'wav',
       onProgress: (p) => setStatus(STATUS.PROCESSING, 'Merging...', p),
     });
     if (res) showResult('merge-result', { ok: true, message: 'Files merged', blob: res.blob, filename: res.filename });
@@ -488,9 +570,16 @@ const metaFields = document.getElementById('metadata-fields');
 const metaArtwork = document.getElementById('metadata-artwork');
 const metaArtworkFile = document.getElementById('metadata-artwork-file');
 const metaArtworkPrev = document.getElementById('metadata-artwork-preview');
+const metaReadOnly = document.getElementById('metadata-readonly');
+const btnMetaSave = document.getElementById('btn-metadata-save');
+let artworkUrl = null;
 
 function renderMetaForm() {
   metaFields.innerHTML = '';
+  const editable = !!activeFileItem && canWriteTags(activeFileItem.ext);
+  btnMetaSave.disabled = !editable;
+  metaReadOnly.style.display = activeFileItem && !editable ? 'block' : 'none';
+  metaArtworkFile.style.display = editable ? '' : 'none';
   const order = ['title', 'artist', 'album', 'album-artist', 'genre', 'track-number', 'disc-number', 'release-year', 'composer', 'comment'];
   const labels = {
     title: 'Title', artist: 'Artist', album: 'Album', 'album-artist': 'Album Artist',
@@ -504,49 +593,62 @@ function renderMetaForm() {
     lab.textContent = labels[key];
     const inp = document.createElement('input');
     inp.type = 'text';
+    inp.id = `meta-${key}`;
+    lab.htmlFor = inp.id;
+    inp.readOnly = !editable;
     inp.value = metadata.fields[key] || '';
     inp.addEventListener('input', () => metadata.setField(key, inp.value));
     wrap.appendChild(lab);
     wrap.appendChild(inp);
     metaFields.appendChild(wrap);
   });
-  metaArtwork.style.display = activeFileItem ? 'block' : 'none';
+  metaArtwork.style.display = editable || metadata.artwork ? 'block' : 'none';
 }
 
-metaArtworkFile.addEventListener('change', (e) => {
-  if (!e.target.files[0]) return;
-  metadata.setArtwork(e.target.files[0]);
+function showArtwork() {
+  if (artworkUrl) URL.revokeObjectURL(artworkUrl);
+  artworkUrl = null;
   metaArtworkPrev.innerHTML = '';
+  if (!metadata.artwork) return;
+  artworkUrl = URL.createObjectURL(new Blob([metadata.artwork.data], { type: metadata.artwork.type }));
   const img = document.createElement('img');
-  img.src = URL.createObjectURL(e.target.files[0]);
+  img.src = artworkUrl;
+  img.alt = 'Album artwork';
+  img.style.cssText = 'display:block; max-width:120px; max-height:120px; border:1px solid var(--border); border-radius:6px;';
   metaArtworkPrev.appendChild(img);
+}
+
+metaArtworkFile.addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  btnMetaSave.disabled = true; // until the image is read
+  await metadata.setArtwork(file);
+  btnMetaSave.disabled = false;
+  showArtwork();
 });
 
 async function loadMetadataFor(item) {
+  if (item && metadata.item === item) return; // keep unsaved edits when switching tabs
+  metadata.clear();
+  metaArtworkFile.value = '';
+  renderMetaForm();
+  showArtwork();
   if (!item) return;
+  btnMetaSave.disabled = true; // until the current tags are read
   try {
     await metadata.read(item);
-    renderMetaForm();
-    metaArtwork.style.display = ['.mp3', '.ogg', '.flac', '.m4a'].includes(item.ext) ? 'block' : 'none';
-    metaArtworkPrev.innerHTML = '';
-    if (metadata.artwork && metadata.artwork.data) {
-      const img = document.createElement('img');
-      img.src = URL.createObjectURL(new Blob([metadata.artwork.data], { type: metadata.artwork.type }));
-      img.style.maxWidth = '120px';
-      img.style.maxHeight = '120px';
-      img.style.border = '1px solid var(--border)';
-      img.style.borderRadius = '6px';
-      img.style.display = 'block';
-      metaArtworkPrev.appendChild(img);
-    }
   } catch (e) {
     console.warn('metadata read failed', e);
+    showResult('metadata-result', { ok: false, message: 'The existing tags could not be read.' });
   }
+  if (item !== activeFileItem) { metadata.clear(); return; }
+  renderMetaForm();
+  showArtwork();
 }
 
 document.getElementById('metadata-form').addEventListener('submit', (e) => e.preventDefault());
 
-document.getElementById('btn-metadata-save').addEventListener('click', async () => {
+btnMetaSave.addEventListener('click', async () => {
   if (!activeFileItem) {
     showResult('metadata-result', { ok: false, message: 'Select an audio file first' });
     return;
@@ -583,8 +685,7 @@ rememberControls.forEach((el) => {
   el.addEventListener('input', saveOptions);
 });
 // Refresh dependent UI after restoring values.
-const volumePctEl = document.getElementById('volume-pct');
-if (volumePctEl) volumePctEl.dispatchEvent(new Event('input'));
+volumeCustom.dispatchEvent(new Event('input'));
 
 // Ctrl/Cmd+Enter runs the primary action of the active panel.
 document.addEventListener('keydown', (e) => {
