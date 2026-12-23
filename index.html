@@ -4,52 +4,43 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#1b1b1b">
-<script src="coi-serviceworker.min.js"></script>
-<script>
-  // One-time reload so the COOP/COEP service worker can take control.
-  if ('serviceWorker' in navigator && !window.crossOriginIsolated) {
-    navigator.serviceWorker.ready.then(function () {
-      if (!navigator.serviceWorker.controller && !sessionStorage.getItem('coi-ready-reload')) {
-        sessionStorage.setItem('coi-ready-reload', '1');
-        location.reload();
-      }
-    });
-  }
-</script>
+<script src="js/register-sw.js"></script>
 <title>Thrash Audio Tools</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/style.css">
 <link rel="stylesheet" href="css/trim-range.css">
-<link rel="stylesheet" href="css/site-link.css">
+<link rel="stylesheet" href="css/shell.css">
 </head>
 <body>
-<header class="shell-header">
-  <div class="shell-brand">
-    <span class="brand-mark">τ</span>
-    <span class="brand-name wordmark">Thrash Audio Tools</span>
-    <a class="site-back" href="https://thrash-technologies.github.io/Official-Website/" target="_blank" rel="noopener noreferrer" title="Back to the Thrash Technologies official website" data-site-link>← Official Website</a>
-  </div>
-  <div class="shell-notes">Local-first &bull; No uploads &bull; No accounts &bull; No cloud</div>
-</header>
+<header class="th-header">
+    <div class="th-brand">
+      <img src="favicon.svg" alt="" width="30" height="30">
+      <div>
+        <h1 class="th-wordmark">Thrash Audio Tools</h1>
+        <p class="th-tagline">Local-first · No uploads · No accounts</p>
+      </div>
+    </div>
+    <div class="th-actions"><a class="th-back" href="https://thrash-technologies.github.io/Official-Website/" target="_blank" rel="noopener noreferrer" title="Back to the Thrash Technologies official website" data-site-link>← Official Website</a></div>
+  </header>
 
-<nav class="shell-nav" aria-label="Utilities">
-  <button class="nav-btn active" data-feature="preview" id="nav-preview">
+<nav class="th-nav" aria-label="Utilities">
+  <button class="nav-btn th-tab active" data-feature="preview" id="nav-preview">
     Visualizer
   </button>
-  <button class="nav-btn" data-feature="trim" id="nav-trim">
+  <button class="nav-btn th-tab" data-feature="trim" id="nav-trim">
     Trimmer
   </button>
-  <button class="nav-btn" data-feature="convert" id="nav-convert">
+  <button class="nav-btn th-tab" data-feature="convert" id="nav-convert">
     Converter
   </button>
-  <button class="nav-btn" data-feature="volume" id="nav-volume">
+  <button class="nav-btn th-tab" data-feature="volume" id="nav-volume">
     Volume
   </button>
-  <button class="nav-btn" data-feature="merge" id="nav-merge">
+  <button class="nav-btn th-tab" data-feature="merge" id="nav-merge">
     Merger
   </button>
-  <button class="nav-btn" data-feature="metadata" id="nav-metadata">
+  <button class="nav-btn th-tab" data-feature="metadata" id="nav-metadata">
     Metadata
   </button>
 </nav>
@@ -57,10 +48,10 @@
 <main class="shell-main">
   <!-- file input shared -->
   <section class="card file-card">
-    <div class="file-zone" id="file-zone">
-      <p class="file-zone-hint">Drop audio files here, or click to browse</p>
+    <div class="file-zone th-drop" id="file-zone">
       <input type="file" id="file-input" multiple accept="audio/*">
-      <button class="btn btn-file" id="file-browse">Choose file(s)</button>
+      <button class="btn btn-file" id="file-browse">Choose audio files</button>
+      <span class="th-hint">or drop them here<span class="th-keys">, or paste with Ctrl+V</span></span>
     </div>
     <div class="file-list" id="file-list"></div>
     <div class="file-meta" id="file-meta"></div>
@@ -248,7 +239,8 @@
   </section>
 
   <footer class="shell-footer">
-    <p>Thrash Tech — Local-first audio tools. &copy; 2026. GPL-3.0. · <a href="https://thrash-technologies.github.io/Official-Website/" target="_blank" rel="noopener noreferrer" data-site-link>Official Website</a></p>
+    <p class="th-shortcuts th-keys"><kbd>Ctrl</kbd>+<kbd>O</kbd> choose files · <kbd>Ctrl</kbd>+<kbd>V</kbd> paste · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> run</p>
+    <p>Thrash Technologies — Local-first audio tools. &copy; 2026. GPL-3.0. · <a href="https://thrash-technologies.github.io/Official-Website/" target="_blank" rel="noopener noreferrer" data-site-link>Official Website</a></p>
   </footer>
 
   <template id="tmpl-file-item">
@@ -283,5 +275,6 @@
   <script type="module" src="js/audio-operations.js"></script>
   <script type="module" src="js/metadata-handler.js"></script>
   <script type="module" src="js/app.js"></script>
+<script src="js/shell.js"></script>
 </body>
 </html>

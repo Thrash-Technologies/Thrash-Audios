@@ -29,7 +29,7 @@ export class FileHandler {
       if (files.length) this.handleFiles(files);
     });
     this.zone.addEventListener('click', (e) => {
-      if (e.target === this.zone || e.target.closest('.file-zone-hint')) this.input.click();
+      if (!e.target.closest('button, input')) this.input.click();
     });
 
     // drag & drop
