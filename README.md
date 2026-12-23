@@ -29,11 +29,11 @@
 
 ## Features
 - **Audio Visualizer:** decode samples locally — render waveform, spectrum, playback position, and format metadata without uploading.
-- **Audio Trimmer:** drag the start/end handles (or move the selected range) to pick a segment, or type exact times — native WAV export, FFmpeg.wasm for other formats.
-- **Audio Converter:** switch between WAV, MP3, AAC, FLAC, OGG, Opus, M4A — bitrate, sample rate, and channels respected. Turn on "Convert all loaded files" to convert the whole queue in one pass, with a download link for each result.
-- **Volume Adjuster:** boost or cut 25%–200% — clipping warning when amplification may distort.
+- **Audio Trimmer:** drag the start/end handles (or move the selected range) to pick a segment, or type exact times — the result is a WAV file.
+- **Audio Converter:** switch between WAV, MP3, AAC, FLAC, OGG, Opus, M4A — bitrate, sample rate, and channels respected. Turn on "Convert all loaded files" to convert the whole queue in one pass, with a download link for each result. When several files are loaded, click one to use it in the single-file tools.
+- **Volume Adjuster:** from 0% to 1000%, with a preview at the chosen level and a warning when peaks were clipped.
 - **Audio Merger:** join multiple files in chosen order — combined duration shown, originals untouched. Files with different sample rates and channel layouts are converted to a common format.
-- **Metadata Editor:** read tags from MP3 (ID3v2), FLAC/OGG/Opus (Vorbis comments), M4A/AAC (MP4 atoms) and WAV (INFO); edit and save ID3v2.4 tags for MP3.
+- **Metadata Editor:** read tags from MP3 (ID3v2), FLAC/OGG/Opus (Vorbis comments), M4A/AAC (MP4 atoms) and WAV (INFO); edit and save ID3v2.4 tags for MP3. Tags of other formats are read-only, and MP3 tags the editor does not show are kept.
 
 ## Runs fully in the browser
 
@@ -42,9 +42,9 @@ All processing happens on the visitor's device. FFmpeg.wasm is bundled in `asset
 ## Installation
 ```bash
 # 1. Clone the repo
-git clone https://github.com/thrash-tech/thrash-audio-tools.git
+git clone https://github.com/Thrash-Technologies/Thrash-Audios.git
 # 2. Enter the project
-cd thrash-audio-tools
+cd Thrash-Audios
 # 3. Serve locally
 python3 -m http.server 8000
 # 4. Open http://localhost:8000
@@ -97,4 +97,4 @@ GPL-3.0. See LICENSE.
 No uploads, no accounts, no tracking, no analytics.
 
 ## Connect
-[![Thrash Tech](https://img.shields.io/badge/Thrash_Tech-fed001?logo=github&logoColor=1a1a00)](https://github.com/thrash-tech)
+[![Thrash Tech](https://img.shields.io/badge/Thrash_Tech-fed001?logo=github&logoColor=1a1a00)](https://github.com/Thrash-Technologies)
