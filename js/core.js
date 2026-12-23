@@ -85,9 +85,9 @@ function writeString(view, offset, str) {
   for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
 }
 
-export function encodeWAV(audioBuffer, sampleRate = null, channels = null) {
-  const numChannels = channels || audioBuffer.numberOfChannels;
-  const rate = sampleRate || audioBuffer.sampleRate;
+export function encodeWAV(audioBuffer) {
+  const numChannels = audioBuffer.numberOfChannels;
+  const rate = audioBuffer.sampleRate;
   const bytesPerSample = 2; // 16-bit PCM
   const blockAlign = numChannels * bytesPerSample;
   const dataSize = audioBuffer.length * blockAlign;
@@ -122,44 +122,4 @@ export function encodeWAV(audioBuffer, sampleRate = null, channels = null) {
     }
   }
   return buffer;
-}
-
-// ---------- download ----------
-
-let activeObjectURLs = [];
-
-export function createObjectURL(blob) {
-  const url = URL.createObjectURL(blob);
-  activeObjectURLs.push(url);
-  return url;
-}
-
-export function revokeAllObjectURLs() {
-  activeObjectURLs.forEach(u => URL.revokeObjectURL(u));
-  activeObjectURLs = [];
-}
-
-export function downloadBlob(blob, filename) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 100);
-}
-
-// ---------- array buffer helpers ----------
-
-export function arrayBufferToBase64(buffer) {
-  let binary = '';
-  const bytes = new Uint8Array(buffer);
-  for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
-  return btoa(binary);
-}
-
-// progress wrapper for a readable stream / fetch
-export function wrapProgress(promise, onProgress) {
-  return promise;
 }

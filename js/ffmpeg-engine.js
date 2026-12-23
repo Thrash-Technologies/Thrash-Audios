@@ -20,6 +20,8 @@ let loading = false;
 let ready = false;
 let initError = null;
 let loadPromise = null;
+let rejectRun = null; // set while a command is running
+const logLines = [];  // recent FFmpeg output, used to explain a failed run
 
 function absolute(path) {
   return new URL(path, document.baseURI).href;
@@ -34,6 +36,19 @@ function loadScript(src) {
     s.onerror = () => reject(new Error(`Failed to load ${src}`));
     document.head.appendChild(s);
   });
+}
+
+// FFmpeg.wasm does not report an exit code, so explain a missing output from its log.
+function explainFailure() {
+  const log = logLines.join('\n');
+  if (/Invalid data found|could not find codec parameters|failed to read frame size|misdetection possible/i.test(log)) {
+    return new Error('This file could not be read as audio. It may be damaged or in an unsupported format.');
+  }
+  if (/matches no streams|does not contain any stream/i.test(log)) return new Error('This file has no audio track.');
+  if (/Error (initializing output stream|while opening encoder)|encoder setup failed/i.test(log)) {
+    return new Error('This combination of format, bitrate, sample rate and channels is not supported. Try another bitrate or sample rate.');
+  }
+  return new Error('FFmpeg could not convert this file.');
 }
 
 export const FFmpegEngine = {
@@ -60,11 +75,14 @@ export const FFmpegEngine = {
           log: false,
           corePath: absolute(CORE_JS),
         });
+        ffmpeg.setLogger(({ message }) => {
+          logLines.push(String(message));
+          if (logLines.length > 200) logLines.shift();
+        });
         await ffmpeg.load();
 
         ready = true;
         initError = null;
-        setStatus(STATUS.IDLE, 'FFmpeg engine ready');
         return ffmpeg;
       } catch (e) {
         initError = e;
@@ -80,26 +98,39 @@ export const FFmpegEngine = {
     return loadPromise;
   },
 
-  async run(args, inputs = {}, outputs = ['output']) {
-    if (!ready) await this.load();
-    const outputName = outputs[0] || 'output';
+  async run(args, inputs, outputName) {
+    await this.load();
+    const ff = ffmpeg;
+    const unlink = (name) => { try { ff.FS('unlink', name); } catch (e) { /* not there */ } };
+    logLines.length = 0;
+    unlink(outputName);
+    Object.entries(inputs).forEach(([name, { data }]) => ff.FS('writeFile', name, data));
+    try {
+      // ffmpeg.run() never settles after exit(), so cancel() rejects this promise itself.
+      await new Promise((resolve, reject) => {
+        rejectRun = reject;
+        ff.run(...args).then(resolve, reject);
+      });
+      if (!ff.FS('readdir', '.').includes(outputName)) throw explainFailure();
+      const data = ff.FS('readFile', outputName);
+      if (!data.length) throw explainFailure();
+      return data;
+    } finally {
+      rejectRun = null;
+      if (ff === ffmpeg) [outputName, ...Object.keys(inputs)].forEach(unlink);
+    }
+  },
 
-    Object.keys(inputs).forEach((name) => {
-      const { data } = inputs[name];
-      try { ffmpeg.FS('unlink', name); } catch (e) {}
-      ffmpeg.FS('writeFile', name, data);
-    });
-    try { ffmpeg.FS('unlink', outputName); } catch (e) {}
-
-    await ffmpeg.run(...args);
-
-    const data = ffmpeg.FS('readFile', outputName);
-
-    try { ffmpeg.FS('unlink', outputName); } catch (e) {}
-    Object.keys(inputs).forEach((name) => {
-      try { ffmpeg.FS('unlink', name); } catch (e) {}
-    });
-    return data;
+  // Stop the running command. The engine is loaded again on the next use.
+  cancel() {
+    if (!rejectRun) return;
+    const reject = rejectRun;
+    const ff = ffmpeg;
+    ready = false;
+    ffmpeg = null;
+    loadPromise = null;
+    try { ff.exit(); } catch (e) { /* exit() reports its own status by throwing */ }
+    reject(new Error('Cancelled'));
   },
 
   reset() {

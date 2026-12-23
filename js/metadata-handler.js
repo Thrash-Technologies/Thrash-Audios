@@ -11,6 +11,15 @@ const FRAME_MAP = {
 };
 const REV_FRAME = {};
 Object.entries(FRAME_MAP).forEach(([k, v]) => { REV_FRAME[v] = k; });
+REV_FRAME.TYER = 'release-year'; // ID3v2.3
+
+// ID3v2.2 uses three-letter frame names.
+const V22_IDS = {
+  TT2: 'TIT2', TP1: 'TPE1', TAL: 'TALB', TP2: 'TPE2', TCO: 'TCON', TRK: 'TRCK',
+  TPA: 'TPOS', TYE: 'TYER', TCM: 'TCOM', COM: 'COMM', PIC: 'APIC',
+};
+
+export const canWriteTags = (ext) => ext === '.mp3';
 
 export class MetadataHandler {
   emptyFields() {
@@ -23,10 +32,16 @@ export class MetadataHandler {
   constructor() {
     this.fields = this.emptyFields();
     this.artwork = null; // { data, type }
+    this.item = null;    // the file the fields belong to
+  }
+
+  clear() {
+    this.fields = this.emptyFields();
+    this.artwork = null;
+    this.item = null;
   }
 
   async read(fileItem) {
-    this.fields = this.emptyFields();
     const ab = await fileItem.file.arrayBuffer();
     const ext = fileItem.ext.toLowerCase();
     const meta = {};
@@ -36,18 +51,20 @@ export class MetadataHandler {
       const r = this.readID3(ab);
       Object.assign(meta, r.tags);
       artwork = r.artwork;
-    } else if (ext === '.ogg' || ext === '.oga') {
+    } else if (ext === '.ogg' || ext === '.opus') {
       Object.assign(meta, this.readVorbis(ab));
     } else if (ext === '.flac') {
       Object.assign(meta, this.readVorbis(ab));
+      artwork = this.readFlacPicture(ab);
     } else if (ext === '.m4a' || ext === '.aac' || ext === '.mp4') {
       Object.assign(meta, this.readMP4(ab));
     } else if (ext === '.wav') {
       Object.assign(meta, this.readWAV(ab));
     }
 
-    this.fields = { ...this.fields, ...meta };
+    this.fields = { ...this.emptyFields(), ...meta };
     this.artwork = artwork;
+    this.item = fileItem;
     return { tags: this.fields, artwork };
   }
 
@@ -69,7 +86,7 @@ export class MetadataHandler {
     const ab = await fileItem.file.arrayBuffer();
     let out;
 
-    if (ext === '.mp3') {
+    if (canWriteTags(ext)) {
       out = this.writeID3(ab, this.fields, this.artwork);
     } else {
       throw new Error(`Metadata writing not supported for ${ext.toUpperCase()} (audio preserved).`);
@@ -80,46 +97,110 @@ export class MetadataHandler {
 
   // ---------- ID3v2 ----------
 
-  readID3(ab) {
-    const view = new DataView(ab);
-    const tag = { tags: {}, artwork: null };
-    if (view.byteLength < 10) return tag;
-    const id = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2));
-    if (id !== 'ID3') return tag;
-    const major = view.getUint8(3);
-    const size = this.synchsafe(view.getUint32(6, false));
-    const end = Math.min(10 + size, view.byteLength);
-    let pos = 10;
-    while (pos + 10 <= end) {
-      const fid = String.fromCharCode(view.getUint8(pos), view.getUint8(pos+1), view.getUint8(pos+2), view.getUint8(pos+3));
-      let fsize;
-      if (major === 2) fsize = view.getUint8(pos+4) | (view.getUint8(pos+5) << 8) | (view.getUint8(pos+6) << 16);
-      else if (major === 3) fsize = view.getUint32(pos+4, false);
-      else fsize = this.synchsafe(view.getUint32(pos+4, false));
-      const pos2 = pos + 10;
-      if (pos2 + fsize > end) break;
-      const frameView = new DataView(ab, pos2, fsize);
-      if (fid.startsWith('T') && fid !== 'TXXX') {
-        const text = this.readID3Text(frameView, major);
-        const key = REV_FRAME[fid];
-        if (key) tag.tags[key] = text;
-      } else if (fid === 'COMM') {
-        tag.tags.comment = this.readID3Comment(frameView, major);
-      } else if (fid === 'APIC') {
-        tag.artwork = this.readID3Apic(frameView);
+  // Split the tag into frames, normalised to four-letter names and plain data.
+  // `raw` marks data that is compressed or encrypted and cannot be interpreted here.
+  parseID3Frames(ab) {
+    const bytes = new Uint8Array(ab);
+    if (bytes.length < 10 || bytes[0] !== 0x49 || bytes[1] !== 0x44 || bytes[2] !== 0x33) return [];
+    const major = bytes[3];
+    const flags = bytes[5];
+    const size = this.synchsafe(new DataView(ab).getUint32(6, false));
+    let tag = bytes.slice(10, 10 + size);
+    if (major < 4 && flags & 0x80) tag = this.removeUnsync(tag);
+    const view = new DataView(tag.buffer, tag.byteOffset, tag.byteLength);
+    const v22 = major === 2;
+    const headerLen = v22 ? 6 : 10;
+    let pos = 0;
+    if (!v22 && flags & 0x40 && tag.length >= 4) { // extended header
+      pos = major === 3 ? 4 + view.getUint32(0, false) : this.synchsafe(view.getUint32(0, false));
+    }
+    const frames = [];
+    while (pos + headerLen <= tag.length && tag[pos] !== 0) {
+      let id = String.fromCharCode(...tag.subarray(pos, pos + (v22 ? 3 : 4)));
+      let length;
+      let format = 0;
+      if (v22) length = (tag[pos + 3] << 16) | (tag[pos + 4] << 8) | tag[pos + 5];
+      else {
+        length = view.getUint32(pos + 4, false);
+        if (major === 4) length = this.synchsafe(length);
+        format = tag[pos + 9];
       }
-      pos = pos2 + fsize;
+      const start = pos + headerLen;
+      if (start + length > tag.length) break;
+      let data = tag.slice(start, start + length);
+      let raw = false;
+      if (major === 4) {
+        raw = (format & 0x0c) !== 0;
+        if (!raw && format & 0x01) data = data.slice(4); // data length indicator
+        if (!raw && format & 0x02) data = this.removeUnsync(data);
+      } else if (major === 3) {
+        raw = (format & 0xc0) !== 0;
+        if (!raw && format & 0x20) data = data.slice(1); // group id
+      } else {
+        id = V22_IDS[id] || id;
+        if (id === 'APIC' && data.length > 5) data = this.upgradeV22Picture(data);
+      }
+      if (length) frames.push({ id, data, raw });
+      pos = start + length;
+    }
+    return frames;
+  }
+
+  removeUnsync(bytes) {
+    const out = new Uint8Array(bytes.length);
+    let n = 0;
+    for (let i = 0; i < bytes.length; i++) {
+      out[n++] = bytes[i];
+      if (bytes[i] === 0xff && bytes[i + 1] === 0) i++;
+    }
+    return out.slice(0, n);
+  }
+
+  // v2.2 stores a three-letter image format where later versions store a MIME type.
+  upgradeV22Picture(data) {
+    const mime = new TextEncoder().encode(this.sniffImageMime(data.subarray(5)) + '\0');
+    const out = new Uint8Array(1 + mime.length + data.length - 4);
+    out[0] = data[0];
+    out.set(mime, 1);
+    out.set(data.subarray(4), 1 + mime.length);
+    return out;
+  }
+
+  isPlainComment(frame) {
+    if (frame.id !== 'COMM' || frame.data.length < 5) return false;
+    // A comment with a description (iTunNORM, for example) belongs to another program.
+    const { data } = frame;
+    if (data[0] === 1 || data[0] === 2) {
+      const at = data[4] === 0xff || data[4] === 0xfe ? 6 : 4;
+      return data[at] === 0 && data[at + 1] === 0;
+    }
+    return data[4] === 0;
+  }
+
+  readID3(ab) {
+    const tag = { tags: {}, artwork: null };
+    for (const frame of this.parseID3Frames(ab)) {
+      if (frame.raw) continue;
+      const view = new DataView(frame.data.buffer, frame.data.byteOffset, frame.data.byteLength);
+      const key = REV_FRAME[frame.id];
+      if (frame.id === 'COMM') {
+        if (this.isPlainComment(frame) && !tag.tags.comment) tag.tags.comment = this.readID3Comment(view);
+      } else if (frame.id === 'APIC') {
+        tag.artwork = tag.artwork || this.readID3Apic(view);
+      } else if (key) {
+        tag.tags[key] = this.readID3Text(view);
+      }
     }
     return tag;
   }
 
-  readID3Text(view, major) {
+  readID3Text(view) {
     const enc = view.getUint8(0);
     const bytes = new Uint8Array(view.buffer, view.byteOffset + 1, view.byteLength - 1);
     return this.decodeText(bytes, enc).split('\u0000')[0];
   }
 
-  readID3Comment(view, major) {
+  readID3Comment(view) {
     const enc = view.getUint8(0);
     let offset = 4; // encoding + 3-byte language (v2.3 and v2.4)
     if (enc === 1 || enc === 2) {
@@ -174,6 +255,8 @@ export class MetadataHandler {
   sniffImageMime(bytes) {
     if (bytes[0] === 0xFF && bytes[1] === 0xD8) return 'image/jpeg';
     if (bytes[0] === 0x89 && bytes[1] === 0x50) return 'image/png';
+    if (bytes[0] === 0x47 && bytes[1] === 0x49) return 'image/gif';
+    if (bytes[0] === 0x52 && bytes[8] === 0x57) return 'image/webp';
     return 'image/jpeg';
   }
 
@@ -203,6 +286,17 @@ export class MetadataHandler {
       frames.push(this.makeApicFrame(artwork.data, artwork.type));
     }
 
+    // Keep every frame this editor does not manage (lyrics, ReplayGain, extra pictures, ...).
+    const edited = new Set([...Object.values(FRAME_MAP), 'TYER', 'TDAT', 'TIME']);
+    let coverSeen = false;
+    for (const frame of this.parseID3Frames(ab)) {
+      if (frame.raw || frame.id.length !== 4) continue;
+      if (frame.id === 'COMM') { if (this.isPlainComment(frame)) continue; }
+      else if (frame.id === 'APIC') { if (!coverSeen) { coverSeen = true; continue; } }
+      else if (edited.has(frame.id)) continue;
+      frames.push(this.makeFrame(frame.id, frame.data));
+    }
+
     const frameBytes = frames.length ? new Uint8Array(frames.reduce((s, f) => s + f.length, 0)) : new Uint8Array(0);
     let o = 0;
     frames.forEach(f => { frameBytes.set(f, o); o += f.length; });
@@ -220,6 +314,14 @@ export class MetadataHandler {
     out.set(frameBytes, 10);
     out.set(audio, 10 + tagSize);
     return out;
+  }
+
+  makeFrame(fid, data) {
+    const frame = new Uint8Array(10 + data.length);
+    frame.set(new TextEncoder().encode(fid), 0);
+    this.writeSynchsafe(frame, 4, data.length);
+    frame.set(data, 10);
+    return frame;
   }
 
   makeTextFrame(fid, text) {
@@ -297,7 +399,7 @@ export class MetadataHandler {
       const entryLen = vb.getUint32(p, true);
       p += 4;
       if (p + entryLen > byteLength) break;
-      const entry = this.decodeText(new Uint8Array(ab, byteOffset + p, entryLen), 0);
+      const entry = this.decodeText(new Uint8Array(ab, byteOffset + p, entryLen), 3); // always UTF-8
       p += entryLen;
       const eq = entry.indexOf('=');
       if (eq > 0) {
@@ -330,35 +432,63 @@ export class MetadataHandler {
     }
 
     if (magic === 'OggS') {
-      // Scan first few OggS pages for Vorbis (\x03vorbis) or Opus (OpusTags) comment header
-      let pos = 0;
-      const bytes = new Uint8Array(ab);
-      let pages = 0;
-      while (pos + 27 <= view.byteLength && pages < 16) {
-        if (String.fromCharCode(bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]) !== 'OggS') break;
-        const numSegs = bytes[pos + 26];
-        if (pos + 27 + numSegs > view.byteLength) break;
-        let payloadLen = 0;
-        for (let i = 0; i < numSegs; i++) payloadLen += bytes[pos + 27 + i];
-        const dataStart = pos + 27 + numSegs;
-        if (dataStart + payloadLen > view.byteLength) break;
-
-        if (payloadLen >= 7 &&
-            bytes[dataStart] === 0x03 &&
-            String.fromCharCode(...bytes.slice(dataStart + 1, dataStart + 7)) === 'vorbis') {
-          Object.assign(tags, this.parseVorbisCommentBlock(ab, dataStart + 7, payloadLen - 7));
-          break;
-        }
-        if (payloadLen >= 8 &&
-            String.fromCharCode(...bytes.slice(dataStart, dataStart + 8)) === 'OpusTags') {
-          Object.assign(tags, this.parseVorbisCommentBlock(ab, dataStart + 8, payloadLen - 8));
-          break;
-        }
-        pos = dataStart + payloadLen;
-        pages++;
+      const packet = this.oggPacket(new Uint8Array(ab), 1); // the second packet holds the comments
+      if (packet) {
+        const starts = (text) => String.fromCharCode(...packet.subarray(0, text.length)) === text;
+        const skip = starts('\x03vorbis') ? 7 : starts('OpusTags') ? 8 : 0;
+        if (skip) Object.assign(tags, this.parseVorbisCommentBlock(packet.buffer, skip, packet.length - skip));
       }
     }
     return tags;
+  }
+
+  // Collect the n-th packet, which can span several pages (long comments, embedded covers).
+  oggPacket(bytes, n) {
+    const parts = [];
+    let index = 0;
+    let pos = 0;
+    while (pos + 27 <= bytes.length && String.fromCharCode(...bytes.subarray(pos, pos + 4)) === 'OggS') {
+      const segments = bytes[pos + 26];
+      let data = pos + 27 + segments;
+      for (let i = 0; i < segments; i++) {
+        const size = bytes[pos + 27 + i];
+        if (index === n) parts.push(bytes.subarray(data, data + size));
+        data += size;
+        if (size < 255) { // end of a packet
+          if (index === n) {
+            const out = new Uint8Array(parts.reduce((sum, p) => sum + p.length, 0));
+            let o = 0;
+            parts.forEach((p) => { out.set(p, o); o += p.length; });
+            return out;
+          }
+          index++;
+        }
+      }
+      pos = data;
+    }
+    return null;
+  }
+
+  readFlacPicture(ab) {
+    const view = new DataView(ab);
+    const bytes = new Uint8Array(ab);
+    let pos = 4;
+    while (pos + 4 <= bytes.length) {
+      const type = bytes[pos] & 0x7f;
+      const len = (bytes[pos + 1] << 16) | (bytes[pos + 2] << 8) | bytes[pos + 3];
+      if (type === 6 && pos + 4 + len <= bytes.length) {
+        let p = pos + 8;                       // picture type
+        p += 4 + view.getUint32(p, false);     // MIME type
+        p += 4 + view.getUint32(p, false);     // description
+        p += 16;                               // width, height, depth, colours
+        const size = view.getUint32(p, false);
+        const data = bytes.slice(p + 4, p + 4 + size);
+        return { data, type: this.sniffImageMime(data) };
+      }
+      if (bytes[pos] & 0x80) break;
+      pos += 4 + len;
+    }
+    return null;
   }
 
   readMP4(ab) {
@@ -464,5 +594,3 @@ export class MetadataHandler {
     return tags;
   }
 }
-
-export const STATUS = { IDLE: 'Idle', PROCESSING: 'Processing', COMPLETED: 'Completed', FAILED: 'Failed' };

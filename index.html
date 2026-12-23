@@ -100,7 +100,7 @@
 
   <section id="panel-trim" class="feature-panel">
     <h2>Audio Trimmer</h2>
-    <p class="panel-desc">Cut a segment from an audio file. Drag the handles (or the selected area) below, or type exact times. Output is WAV (native) unless FFmpeg core is loaded for other formats.</p>
+    <p class="panel-desc">Cut a segment from an audio file. Drag the handles (or the selected area) below, or type exact times. Output is WAV.</p>
     <div class="op-grid">
       <div class="op-control">
         <label>Start time</label>
@@ -115,7 +115,7 @@
       <div class="op-control">
         <label>Output format</label>
         <select id="trim-format">
-          <option value="wav">WAV (native)</option>
+          <option value="wav">WAV</option>
         </select>
       </div>
       <div class="op-readout">
@@ -217,7 +217,7 @@
 
   <section id="panel-merge" class="feature-panel">
     <h2>Audio Merger</h2>
-    <p class="panel-desc">Combine multiple audio files. Order is respected; output WAV (native) unless FFmpeg is loaded.</p>
+    <p class="panel-desc">Combine multiple audio files. Order is respected; output is WAV.</p>
     <div class="merge-list-wrap">
       <ul class="merge-list" id="merge-list"></ul>
     </div>
@@ -242,8 +242,9 @@
         <button type="button" class="btn btn-primary" id="btn-metadata-save">Save &amp; download</button>
       </div>
     </form>
+    <p class="op-note" id="metadata-readonly" style="display:none">Tags of this format are read-only here. Only MP3 tags can be edited.</p>
     <div id="metadata-result" class="result-area" style="display:none"></div>
-    <p class="op-note">Support varies by format: ID3 (MP3), Vorbis comments (FLAC/OGG), MP4 atoms (M4A/AAC), WAV chunks. Unsupported fields are shown as read-only.</p>
+    <p class="op-note">MP3 (ID3) tags can be edited. FLAC, OGG, Opus, M4A and WAV tags are shown read-only.</p>
   </section>
 
   <footer class="shell-footer">

@@ -17,6 +17,7 @@ let waveformData = null; // Float32Array length = POINTS
 let onSeek = null;
 let currentItem = null;
 let cachedBuffer = null;
+let loadRequest = 0;
 
 const POINTS = 512; // downsampled waveform points
 
@@ -45,10 +46,12 @@ document.addEventListener('keydown', resumeOnGesture);
 export async function loadWaveform(fileItem, { onSeekCallback, showSpectrum = false } = {}) {
   ensureAudioContext();
   onSeek = onSeekCallback;
+  const request = ++loadRequest;
   let audioBuffer = cachedBuffer;
   if (fileItem !== currentItem || !audioBuffer) {
     const arrayBuffer = await fileItem.file.arrayBuffer();
     audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+    if (request !== loadRequest) return null; // another file was picked meanwhile
     currentItem = fileItem;
     cachedBuffer = audioBuffer;
   }
@@ -105,10 +108,9 @@ function drawWaveform() {
   const mid = h / 2;
   waveformData.forEach((v, i) => {
     const x = i * step;
-    const y = mid + v * (mid - 10);
-    if (i === 0) ctx.moveTo(x, mid);
-    ctx.lineTo(x, mid);
-    ctx.lineTo(x, y);
+    const reach = v * (mid - 10);
+    ctx.moveTo(x, mid - reach);
+    ctx.lineTo(x, mid + reach);
   });
   ctx.stroke();
 
@@ -202,7 +204,7 @@ function drawSpectrum() {
   animationId = requestAnimationFrame(drawSpectrum);
 }
 
-function stopSpectrum() {
+export function stopSpectrum() {
   if (animationId) { cancelAnimationFrame(animationId); animationId = null; }
   try { if (source) source.stop(); } catch (e) {}
   source = null;
@@ -210,6 +212,7 @@ function stopSpectrum() {
 }
 
 export function teardown() {
+  loadRequest++;
   stopSpectrum();
   if (ANALYSER_WRAP) ANALYSER_WRAP.style.display = 'none';
   if (CANVAS_SPEC) CANVAS_SPEC.style.display = 'none';
