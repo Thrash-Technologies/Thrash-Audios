@@ -37,7 +37,9 @@
 
 ## Runs fully in the browser
 
-All processing happens on the visitor's device. FFmpeg.wasm is bundled in `assets/ffmpeg/` (loader, core and WASM), so no CDN or server is used at runtime. On the first visit a tiny service worker (`coi-serviceworker.min.js`) enables `SharedArrayBuffer` and reloads the page once; after that every tool works offline on GitHub Pages.
+All processing happens on your device. FFmpeg.wasm is bundled under `assets/ffmpeg/` (loader, core and WASM), so no CDN or server is used. On the first visit the service worker `sw.js` is installed and the page reloads once: FFmpeg needs `SharedArrayBuffer`, which is only available on pages with the headers that `sw.js` adds.
+
+The app also works offline after the first visit. FFmpeg (about 25 MB) is stored the first time a tool needs it, so run one conversion online before you need it offline. Your files are never cached.
 
 ## Installation
 ```bash
@@ -58,7 +60,15 @@ python3 -m http.server 8000
 # 4. Download the local output
 ```
 
-Options and the active tool are remembered in local storage. Press `Ctrl+Enter` (`Cmd+Enter` on macOS) to run the active tool.
+Options and the active tool are remembered in local storage. Drop files anywhere on the page or paste them.
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl+O` | Choose files |
+| `Ctrl+V` | Paste copied files or a screenshot |
+| `Ctrl+Enter` | Run the active tool, also while typing in a field |
+
+On macOS use `Cmd` instead of `Ctrl`.
 
 ## FFmpeg.wasm core
 | Type | Content | Fields |
@@ -66,7 +76,7 @@ Options and the active tool are remembered in local storage. Press `Ctrl+Enter` 
 | Required for non-WAV output | FFmpeg core bundle | ffmpeg-core.js, core.wasm |
 | Build | single-threaded baseline | assets/ffmpeg/ |
 
-> Add @ffmpeg/core assets to assets/ffmpeg/ — conversion to MP3/AAC/FLAC/OGG/Opus/M4A needs them.
+> The core is already included in assets/ffmpeg/. Conversion to MP3/AAC/FLAC/OGG/Opus/M4A uses it.
 
 ## Project structure
 ```
@@ -74,6 +84,10 @@ thrash-audio-tools/
 ├── index.html        # app shell   #
 ├── css/style.css     # dark styles #
 ├── css/trim-range.css# drag trim range styles #
+├── css/shell.css    # header, tabs and drop zone, shared #
+├── sw.js            # FFmpeg headers and offline copy #
+├── js/register-sw.js# installs sw.js #
+├── js/shell.js      # page-wide drop, paste and shortcuts, shared #
 ├── js/app.js         # feature wiring #
 ├── js/trim-range.js  # drag trim range selector #
 ├── js/core.js        # state, status, WAV encoder #

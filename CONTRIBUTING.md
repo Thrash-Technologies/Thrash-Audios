@@ -16,6 +16,8 @@ Open an [issue](https://github.com/Thrash-Technologies/Thrash-Audios/issues) and
 | Path | Content |
 |---|---|
 | `index.html`, `css/` | Page and styles |
+| `css/shell.css`, `js/shell.js` | Header, tabs, drop zone and shortcuts, the same in every Thrash tool: change them in all of them |
+| `sw.js`, `js/register-sw.js` | Offline copy of the app and the headers FFmpeg needs |
 | `js/app.js` | Wiring of all panels |
 | `js/audio-operations.js` | Trim, convert, volume and merge |
 | `js/metadata-handler.js` | Reading tags, writing MP3 tags |
